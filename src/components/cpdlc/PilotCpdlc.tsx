@@ -190,7 +190,11 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   }, [draft, message, busy, act, planId]);
 
   useEffect(() => {
-    const newest = unread[0];
+    const newest = unread.find(m => {
+      const b = upper(m.body).trim();
+      const myCallsign = upper(init.flight_no || data?.station || '').trim();
+      return !(b === 'STANDBY' && myCallsign && upper(m.from_station).trim() === myCallsign);
+    });
     if (newest && newest.id !== newestSeen.current) {
       newestSeen.current = newest.id;
       if (autoCloseTimer.current) window.clearTimeout(autoCloseTimer.current);
@@ -214,7 +218,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         setCurrentAtc('');
       }
     }
-  }, [unread]);
+  }, [unread, init.flight_no, data?.station]);
   useEffect(() => { setMessagePage(0); setSelectedAction(null); }, [message?.id, message?.status, message?.acknowledged, draft, closed]);
   const close = useCallback(() => { setOpen(false); trigger.current?.focus(); }, []);
   const clamp = useCallback((x: number, y: number) => ({
@@ -508,6 +512,8 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     try {
       await act({ action: 'respond', plan_id: planId, message_id: message.id, response: reply, client_request_id: crypto.randomUUID() });
       if (reply === 'STANDBY') {
+        setSelected(message.id);
+        setRecallMode(false);
         setPilotStandbyIds(prev => ({ ...prev, [message.id]: true }));
         setNotice('STANDBY SENT — AWAITING FINAL PILOT RESPONSE');
       } else {
@@ -531,11 +537,24 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     }
   };
 
-  const isPilotStandby = Boolean(message && (pilotStandbyIds[message.id] || (message.incoming && message.status === 'STANDBY' && message.response_required)));
+  const myCallsign = upper(init.flight_no || data?.station || '').trim();
+  const isSelfStandbyEcho = Boolean(
+    message &&
+    upper(message.body).trim() === 'STANDBY' &&
+    myCallsign &&
+    upper(message.from_station).trim() === myCallsign,
+  );
+
+  const isPilotStandby = Boolean(
+    message &&
+    !isSelfStandbyEcho &&
+    (pilotStandbyIds[message.id] || (message.incoming && message.status === 'STANDBY')),
+  );
   const isAtcStandbyNotice = Boolean(
     message?.incoming &&
     !isPilotStandby &&
-    (message.status === 'STANDBY' || /\bSTANDBY\b/.test(upper(message.body))),
+    !isSelfStandbyEcho &&
+    /\bSTANDBY\b/.test(upper(message.body)),
   );
 
   const isClearanceOrInstruction = Boolean(
@@ -543,7 +562,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   );
 
   const isPilotFinalStatus = Boolean(message && PILOT_FINAL_STATUSES.includes(message.status));
-  const isOpenActionable = Boolean(message?.incoming && !isPilotFinalStatus && !isAtcStandbyNotice && !recallMode);
+  const isOpenActionable = Boolean(
+    message?.incoming &&
+    !isSelfStandbyEcho &&
+    !isPilotFinalStatus &&
+    !isAtcStandbyNotice &&
+    (!recallMode || isPilotStandby),
+  );
   const hasSendFailed = Boolean(message && failedResponse?.messageId === message.id);
 
   const dcduLeft: (Line | undefined)[] = [undefined, undefined], dcduRight: (Line | undefined)[] = [undefined, undefined];
