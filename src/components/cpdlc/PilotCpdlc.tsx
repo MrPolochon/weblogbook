@@ -7,9 +7,9 @@ import { useCpdlc } from '@/hooks/useCpdlc';
 import { useCpdlcAlarm } from './useCpdlcAlarm';
 import type { CpdlcCommand, CpdlcInit } from '@/lib/cpdlc/types';
 import styles from './pilot.module.css';
-import { departureRequestText, validateInit } from '@/lib/cpdlc/policy';
+import { departureRequestText, oceanicRequestText, validateInit } from '@/lib/cpdlc/policy';
 
-type Page = 'MAIN' | 'ATC_MENU' | 'AOC_MENU' | 'LOGON' | 'REQ' | 'POS' | 'INIT' | 'WX' | 'ATIS' | 'FREE' | 'RECEIVED' | 'SENT';
+type Page = 'MAIN' | 'ATC_MENU' | 'AOC_MENU' | 'LOGON' | 'REQ' | 'POS' | 'OCEANIC' | 'INIT' | 'WX' | 'ATIS' | 'FREE' | 'RECEIVED' | 'SENT';
 type Line = { label: string; value?: string; action: () => void; disabled?: boolean };
 
 const REASONS = ['NONE', 'DUE TO WEATHER', 'DUE TO A/C PERF', 'DUE TO TURBULENCE'] as const;
@@ -38,7 +38,7 @@ function pagesFor(body: string): string[] {
 }
 
 function highlightAirbusTokens(text: string): ReactNode[] {
-  const tokenRegex = /\b(FL\d{3}|\d{3,5}\s?FT|\d{3}\.\d{2,3}|[0-7]{4}|STANDBY|UNABLE|[A-Z]{4,5}(?:_[A-Z]{3})?)\b/g;
+  const tokenRegex = /\b(FL\d{3}|M0\.\d{2}|TRACK\s+[A-Z0-9]+|\d{3,5}\s?FT|\d{3}\.\d{2,3}|[0-7]{4}|STANDBY|UNABLE|[A-Z]{4,5}(?:_[A-Z]{3})?)\b/g;
   const parts: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -48,7 +48,7 @@ function highlightAirbusTokens(text: string): ReactNode[] {
       parts.push(text.slice(lastIndex, match.index));
     }
     const token = match[0];
-    const isKeyword = !['CLEARED', 'CLIMB', 'DESCEND', 'DIRECT', 'MAINTAIN', 'SPEED', 'HEADING', 'CONTACT', 'SQUAWK', 'REQUEST', 'DEPARTURE', 'REPORT', 'VOICE', 'SERVICE', 'TERMINATED', 'AUTHORITY', 'HANDOVER', 'NOTIFY', 'LOGON', 'ACCEPTED', 'CURRENT', 'STATION', 'CALLSIGN', 'NUMBER', 'LEVEL'].includes(token);
+    const isKeyword = !['CLEARED', 'CLIMB', 'DESCEND', 'DIRECT', 'MAINTAIN', 'SPEED', 'HEADING', 'CONTACT', 'SQUAWK', 'REQUEST', 'DEPARTURE', 'REPORT', 'VOICE', 'SERVICE', 'TERMINATED', 'AUTHORITY', 'HANDOVER', 'NOTIFY', 'LOGON', 'ACCEPTED', 'CURRENT', 'STATION', 'CALLSIGN', 'NUMBER', 'LEVEL', 'OCEANIC', 'CLEARANCE', 'CROSS', 'ROUTE', 'ENTRY'].includes(token);
     parts.push(
       isKeyword ? <span key={key++} className={styles.tokenCyan}>{token}</span> : token,
     );
@@ -111,6 +111,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   const [posNext, setPosNext] = useState('');
   const [posEta, setPosEta] = useState('');
   const [posEnsuing, setPosEnsuing] = useState('');
+  const [ocaStation, setOcaStation] = useState('');
+  const [ocaEntry, setOcaEntry] = useState('');
+  const [ocaEta, setOcaEta] = useState('');
+  const [ocaLevel, setOcaLevel] = useState('');
+  const [ocaMach, setOcaMach] = useState('');
+  const [ocaRoute, setOcaRoute] = useState('');
+  const [ocaMaxLevel, setOcaMaxLevel] = useState('');
   const [airports, setAirports] = useState(['', '', '', '']);
   const [wxType, setWxType] = useState<'METAR' | 'TAF'>('METAR');
   const [atisAirport, setAtisAirport] = useState('');
@@ -244,6 +251,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     if (next === 'FREE' && !to && currentAtc) setTo(currentAtc);
     if (next === 'INIT' && !init.station && currentAtc) setInit(prev => ({ ...prev, station: currentAtc }));
     if (next === 'LOGON' && !logonStation && currentAtc) setLogonStation(currentAtc);
+    if (next === 'OCEANIC' && !ocaStation && currentAtc) setOcaStation(currentAtc);
   };
   const execute = async (command: CpdlcCommand, success = 'MESSAGE SENT', onSent?: () => void) => {
     setNotice('');
@@ -309,6 +317,27 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     if (posEnsuing) lines.push(`ENSUING ${posEnsuing}`);
     void execute({ action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: dest, text: lines.join('\n'), client_request_id: crypto.randomUUID() }, 'POSITION REPORT SENT');
   };
+  const buildOceanicRequest = () => {
+    const station = ocaStation || currentAtc;
+    try {
+      const text = oceanicRequestText({
+        flight_no: init.flight_no,
+        station,
+        entry_point: ocaEntry,
+        eta: ocaEta,
+        level: ocaLevel,
+        mach: ocaMach,
+        track_route: ocaRoute,
+        max_level: ocaMaxLevel || undefined,
+      });
+      void execute(
+        { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: station.split('_')[0], text, client_request_id: crypto.randomUUID() },
+        'OCEANIC REQUEST SENT',
+      );
+    } catch (reason) {
+      setNotice(upper(reason instanceof Error ? reason.message : 'INVALID OCEANIC REQUEST'));
+    }
+  };
   const submit = async () => {
     const client_request_id = crypto.randomUUID();
     if (page === 'LOGON') {
@@ -323,6 +352,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     }
     if (page === 'REQ') return buildEnrouteRequest();
     if (page === 'POS') return buildPositionReport();
+    if (page === 'OCEANIC') return buildOceanicRequest();
     if (page === 'INIT') return execute({ action: 'clearance', plan_id: planId, init, client_request_id });
     if (page === 'WX') return execute({ action: 'weather', plan_id: planId, flight_no: init.flight_no, airports: airports.filter(Boolean), wx_type: wxType, client_request_id });
     if (page === 'ATIS') return execute({ action: 'atis', plan_id: planId, flight_no: init.flight_no, airport: atisAirport, client_request_id });
@@ -343,6 +373,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     else if (key === 'pos.next') setPosNext(text);
     else if (key === 'pos.eta') setPosEta(text);
     else if (key === 'pos.ensuing') setPosEnsuing(text);
+    else if (key === 'oca.station') setOcaStation(text);
+    else if (key === 'oca.entry') setOcaEntry(text);
+    else if (key === 'oca.eta') setOcaEta(text);
+    else if (key === 'oca.level') setOcaLevel(text);
+    else if (key === 'oca.mach') setOcaMach(text.replace(',', '.'));
+    else if (key === 'oca.route') setOcaRoute(text);
+    else if (key === 'oca.max') setOcaMaxLevel(text);
     else if (key.startsWith('wx.')) setAirports(previous => previous.map((old, index) => index === Number(key.slice(3)) ? text : old));
     else if (key === 'airport') setAtisAirport(text);
     else if (key === 'to') setTo(text);
@@ -372,6 +409,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     left[0] = navLine('NOTIFICATION', 'LOGON');
     left[1] = navLine('ATC REQUEST', 'REQ');
     left[2] = navLine('POSITION REPORT', 'POS');
+    left[3] = navLine('OCEANIC REQ', 'OCEANIC');
     right[0] = navLine('DEPARTURE REQ', 'INIT');
     right[1] = navLine('FREE TEXT', 'FREE');
     right[2] = navLine('MSG LOG', 'RECEIVED');
@@ -384,10 +422,10 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     right[2] = navLine('SENT MESSAGES', 'SENT');
     left[5] = navLine('RETURN', 'MAIN');
   } else {
-    const parentMenu: Page = ['LOGON', 'REQ', 'POS', 'INIT'].includes(page) ? 'ATC_MENU' : ['WX', 'ATIS'].includes(page) ? 'AOC_MENU' : 'MAIN';
+    const parentMenu: Page = ['LOGON', 'REQ', 'POS', 'OCEANIC', 'INIT'].includes(page) ? 'ATC_MENU' : ['WX', 'ATIS'].includes(page) ? 'AOC_MENU' : 'MAIN';
     left[5] = navLine('RETURN', parentMenu);
     if (['INIT', 'WX', 'ATIS', 'FREE'].includes(page)) right[5] = { label: 'SEND*', action: () => void submit(), disabled: busy || unavailable };
-    if (['REQ', 'POS'].includes(page)) right[5] = { label: 'XFER TO DCDU*', action: () => void submit(), disabled: busy || unavailable };
+    if (['REQ', 'POS', 'OCEANIC'].includes(page)) right[5] = { label: 'XFER TO DCDU*', action: () => void submit(), disabled: busy || unavailable };
     if (page === 'LOGON') {
       left[0] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
       right[0] = editLine('NOTIFY TO', 'logon.station', logonStation, '[    ]');
@@ -422,6 +460,15 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       right[2] = editLine('ENSUING FIX', 'pos.ensuing', posEnsuing, '[     ]');
       left[3] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
       right[3] = { label: 'CURRENT ATC', value: currentAtc || 'NONE', action: () => navigate('LOGON') };
+    } else if (page === 'OCEANIC') {
+      left[0] = editLine('OCA STATION', 'oca.station', ocaStation, '[EGGX/LPPO]');
+      right[0] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
+      left[1] = editLine('ENTRY POINT', 'oca.entry', ocaEntry, '[MALOT]');
+      right[1] = editLine('ENTRY ETA', 'oca.eta', ocaEta, '[HHMM]');
+      left[2] = editLine('REQ FL', 'oca.level', ocaLevel, '[FL360]');
+      right[2] = editLine('REQ MACH', 'oca.mach', ocaMach, '[M0.82]');
+      left[3] = editLine('TRACK / ROUTE', 'oca.route', ocaRoute, '[TRACK C]');
+      right[3] = editLine('MAX FL', 'oca.max', ocaMaxLevel, '[FL380]');
     } else if (page === 'INIT') {
       left[0] = editLine('ORIG/DEST', 'route', init.dep || init.dest ? init.dep + '/' + init.dest : '', '[    /    ]');
       right[0] = editLine('ATC CALLSIGN', 'init.flight_no', init.flight_no);
@@ -660,7 +707,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         <div className={styles.mcduAssembly}>
           <div className={styles.lineKeys}>{left.map((line, index) => <div key={index}>{physicalKey(line, 'MCDU L' + (index + 1))}</div>)}</div>
           <div className={styles.mcduScreen}>
-            <h3>{({ MAIN: 'DATALINK MENU', ATC_MENU: 'ATC COMM MENU', AOC_MENU: 'AOC MENU', LOGON: 'ATC NOTIFICATION', REQ: 'ATC REQUEST', POS: 'ATC POSITION REPORT', INIT: 'ATC DEPARTURE REQUEST', WX: 'AOC WEATHER REQUEST', ATIS: 'AOC ATIS REQUEST', FREE: 'DATALINK FREE TEXT', RECEIVED: 'RECEIVED MESSAGES', SENT: 'SENT MESSAGES' })[page]}</h3>
+            <h3>{({ MAIN: 'DATALINK MENU', ATC_MENU: 'ATC COMM MENU', AOC_MENU: 'AOC MENU', LOGON: 'ATC NOTIFICATION', REQ: 'ATC REQUEST', POS: 'ATC POSITION REPORT', OCEANIC: 'OCEANIC CLEARANCE REQ', INIT: 'ATC DEPARTURE REQUEST', WX: 'AOC WEATHER REQUEST', ATIS: 'AOC ATIS REQUEST', FREE: 'DATALINK FREE TEXT', RECEIVED: 'RECEIVED MESSAGES', SENT: 'SENT MESSAGES' })[page]}</h3>
             <div className={styles.displayLines}>{left.map((line, index) => <div className={styles.displayRow} key={index}>
               {[line, right[index]].map((item, side) => <div key={side} className={styles.displayCell}><span>{item?.label}</span><strong>{item?.value}</strong></div>)}
             </div>)}</div>
