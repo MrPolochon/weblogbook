@@ -557,8 +557,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     /\bSTANDBY\b/.test(upper(message.body)),
   );
 
+  const isStructuredClearanceBody = Boolean(
+    message?.incoming &&
+    /^(OCEANIC CLEARANCE\b|CLEARED\b|MAINTAIN\b|FLY HEADING\b|CONTACT\b|SQUAWK\b)/.test(upper(message.body).trim()),
+  );
+
   const isClearanceOrInstruction = Boolean(
-    message?.incoming && (message.kind === 'CLEARANCE' || message.response_required),
+    message?.incoming && (message.kind === 'CLEARANCE' || message.response_required || isStructuredClearanceBody),
   );
 
   const isPilotFinalStatus = Boolean(message && PILOT_FINAL_STATUSES.includes(message.status));
@@ -567,7 +572,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     !isSelfStandbyEcho &&
     !isPilotFinalStatus &&
     !isAtcStandbyNotice &&
-    (!recallMode || isPilotStandby),
+    (!recallMode || isPilotStandby || isStructuredClearanceBody),
   );
   const hasSendFailed = Boolean(message && failedResponse?.messageId === message.id);
 
@@ -615,7 +620,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       if (isPilotStandby) {
         return { text: 'STBY', tone: 'cyan' as const };
       }
-      if (isAtcStandbyNotice) {
+      if (isAtcStandbyNotice || isStructuredClearanceBody) {
         return { text: 'OPEN', tone: 'cyan' as const };
       }
       if (isPilotFinalStatus || recallMode) {
