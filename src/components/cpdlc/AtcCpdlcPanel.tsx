@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, MessageSquare, PhoneOff, Plane, Radio, RefreshCw, Send, Trash2, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BellRing, Check, ChevronRight, MessageSquare, PhoneOff, Plane, Radio, RefreshCw, Send, Trash2, Volume2, X } from 'lucide-react';
 import { useCpdlc } from '@/hooks/useCpdlc';
 import { useCpdlcAlarm } from './useCpdlcAlarm';
 import type { CpdlcCommand, CpdlcMessage, CpdlcStation } from '@/lib/cpdlc/types';
 import { useAtcTheme } from '@/contexts/AtcThemeContext';
 import { ATC_NAV_BTN, atcNavIdle, atcNavOpen } from '@/lib/atc-ui';
-import { clearanceText, oceanicClearanceText, routeStation } from '@/lib/cpdlc/policy';
+import { clearanceText, normalizeSelcal, oceanicClearanceText, routeStation } from '@/lib/cpdlc/policy';
 import type { OceanicClearance } from '@/lib/cpdlc/policy';
+import { playSelcalChime } from '@/lib/cpdlc/selcal';
 import { cn } from '@/lib/utils';
 
 type Clearance = NonNullable<Extract<CpdlcCommand, { action: 'respond' }>['clearance']>;
@@ -42,6 +43,7 @@ type Editor =
   | 'enroute_preview'
   | 'aircraft_clearance'
   | 'aircraft_clearance_preview'
+  | 'aircraft_selcal'
   | 'aircraft_handover'
   | 'aircraft_terminate'
   | 'text'
@@ -50,8 +52,14 @@ type Editor =
   | null;
 
 const upper = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+const todayTmi = () => {
+  const now = new Date();
+  const start = Date.UTC(now.getUTCFullYear(), 0, 0);
+  const day = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - start) / 86_400_000);
+  return String(day).padStart(3, '0');
+};
 const emptyClearance: Clearance = { destination: '', departure: '', altitude: '', squawk: '', frequency: '', text: '' };
-const emptyOceanic: OceanicClearance = { flight_no: '', track_route: '', entry_point: '', eta: '', level: '', mach: '', restriction: '', text: '' };
+const emptyOceanic: OceanicClearance = { flight_no: '', track_route: '', tmi: todayTmi(), entry_point: '', eta: '', level: '', mach: '', slop: '0 NM', restriction: '', text: '' };
 const emptyEnroute: EnrouteClearance = { directive: 'CLEARED CLIMB TO', value: '', restriction: '', text: '' };
 const time = (value: string) => new Date(value).toISOString().slice(11, 16) + 'Z';
 
@@ -109,6 +117,8 @@ export default function AtcCpdlcPanel() {
   const [clearance, setClearance] = useState<Clearance>(emptyClearance);
   const [oceanic, setOceanic] = useState<OceanicClearance>(emptyOceanic);
   const [enroute, setEnroute] = useState<EnrouteClearance>(emptyEnroute);
+  const [selcalInput, setSelcalInput] = useState('');
+  const [selcalCheck, setSelcalCheck] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [recipient, setRecipient] = useState('');
   const [transferSession, setTransferSession] = useState('');
@@ -170,7 +180,7 @@ export default function AtcCpdlcPanel() {
   }, [sortedHandoverControllers, myStation, data?.station]);
 
   const connectedAircraft = useMemo(() => {
-    const active = new Map<string, { callsign: string; since: string; lastActivityMs: number; lastMessageId: string }>();
+    const active = new Map<string, { callsign: string; selcal?: string; since: string; lastActivityMs: number; lastMessageId: string }>();
     const chronological = messages.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
     const now = Date.now();
 
@@ -179,14 +189,16 @@ export default function AtcCpdlcPanel() {
       const fromCs = upper(msg.from_station).trim();
       const toCs = upper(msg.to_station).trim();
       const msgTs = Date.parse(msg.created_at) || now;
+      const selcalMatch = bodyUpper.match(/SELCAL\s+([A-Z]{2}-?[A-Z]{2})/);
+      const parsedSelcal = selcalMatch ? selcalMatch[1].replace(/^([A-Z]{2})([A-Z]{2})$/, '$1-$2') : undefined;
 
       if (msg.incoming && (bodyUpper.startsWith('LOGON REQUEST') || bodyUpper.startsWith('LOGON NOTIFICATION'))) {
-        active.set(fromCs, { callsign: fromCs, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
+        active.set(fromCs, { callsign: fromCs, selcal: parsedSelcal ?? active.get(fromCs)?.selcal, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
       } else if (msg.incoming && bodyUpper.startsWith('HANDOVER INCOMING')) {
         const fltMatch = bodyUpper.match(/FLT\s+([A-Z0-9]+)/);
         const callsign = fltMatch?.[1];
         if (callsign) {
-          active.set(callsign, { callsign, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
+          active.set(callsign, { callsign, selcal: parsedSelcal ?? active.get(callsign)?.selcal, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
         }
       } else if (msg.incoming && bodyUpper.startsWith('LOGOFF NOTIFICATION')) {
         active.delete(fromCs);
@@ -199,7 +211,7 @@ export default function AtcCpdlcPanel() {
         }
       } else if (msg.incoming && active.has(fromCs)) {
         const current = active.get(fromCs)!;
-        active.set(fromCs, { ...current, lastActivityMs: msgTs, lastMessageId: msg.id });
+        active.set(fromCs, { ...current, selcal: parsedSelcal ?? current.selcal, lastActivityMs: msgTs, lastMessageId: msg.id });
       }
     }
 
@@ -259,14 +271,24 @@ export default function AtcCpdlcPanel() {
     const body = upper(message.body);
     const entryMatch = body.match(/ENTRY\s+([A-Z0-9]+)\s+AT\s+([0-9]{4})Z?/);
     const reqMatch = body.match(/REQ\s+(FL[0-9]{3})\s+MACH\s+(M0\.[0-9]{2})/);
-    const routeMatch = body.match(/ROUTE\s+(.+)/);
+    const routeLineMatch = body.match(/ROUTE\s+(.+)/);
+    const slopMatch = body.match(/SLOP\s+([0-9]\s?NM\s?RIGHT)/);
+    let route = routeLineMatch?.[1]?.trim() ?? '';
+    let tmi = todayTmi();
+    const tmiInline = route.match(/\bTMI\s+([0-9]{3}[A-Z]?)\b/);
+    if (tmiInline) {
+      tmi = tmiInline[1];
+      route = route.replace(/\bTMI\s+[0-9]{3}[A-Z]?\b/, '').trim();
+    }
     setOceanic({
       flight_no: upper(message.from_station).trim(),
       entry_point: entryMatch?.[1] ?? '',
       eta: entryMatch?.[2] ?? '',
       level: reqMatch?.[1] ?? '',
       mach: reqMatch?.[2] ?? '',
-      track_route: routeMatch?.[1]?.trim() ?? '',
+      track_route: route,
+      tmi,
+      slop: slopMatch?.[1] ?? '0 NM',
       restriction: '',
       text: '',
     });
@@ -292,6 +314,8 @@ export default function AtcCpdlcPanel() {
     if (!selectedId && !selectedAircraft) inboxScroll.current = content.current?.scrollTop ?? 0;
     setSelectedId(null);
     setSelectedAircraft(callsign);
+    const found = connectedAircraft.find(a => a.callsign === callsign);
+    setSelcalInput(found?.selcal ?? '');
     setEnroute(emptyEnroute);
     setHandoverSessionId('');
     setReplyText('');
@@ -318,6 +342,28 @@ export default function AtcCpdlcPanel() {
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'MESSAGE NOT SENT. RETRY.');
     }
+  }
+
+  async function sendSelcalSignal(callsign: string) {
+    setActionError('');
+    let formatted = '';
+    try {
+      formatted = normalizeSelcal(selcalInput);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'INVALID SELCAL CODE');
+      return;
+    }
+    playSelcalChime(formatted);
+    const lines = [
+      `SELCAL ${formatted}`,
+      selcalCheck ? `SELCAL CHECK ${formatted} - CONFIRM ON HF 136.750` : `CONTACT ${myStation ? stationLabel(myStation) : data?.station ?? 'IZOC'} ON VOICE 136.750`,
+    ];
+    await submit({
+      action: 'free_text',
+      to: callsign,
+      text: lines.join('\n'),
+      client_request_id: crypto.randomUUID(),
+    });
   }
 
   async function acceptLogon(message: CpdlcMessage) {
@@ -476,6 +522,7 @@ export default function AtcCpdlcPanel() {
     ? messages.filter(m => upper(m.from_station).trim() === selectedAircraft || upper(m.to_station).trim() === selectedAircraft).slice().sort((a, b) => b.created_at.localeCompare(a.created_at))
     : [];
   const chosenHandoverStation = onlineControllers.find(s => s.session_id === handoverSessionId);
+  const selectedAircraftObj = connectedAircraft.find(a => a.callsign === selectedAircraft);
 
   const renderEnrouteForm = (onSubmitSuccess: () => void) => (
     <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
@@ -536,11 +583,13 @@ export default function AtcCpdlcPanel() {
                 ? `TRANSFER / HANDOVER ${selectedAircraft || selected?.from_station || ''}`
                 : editor === 'aircraft_terminate'
                   ? `END CPDLC — ${selectedAircraft ?? ''}`
-                  : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
-                    ? `ORDER TO ${selectedAircraft ?? ''}`
-                    : editor === 'oceanic' || editor === 'oceanic_preview'
-                      ? `OCEANIC CLEARANCE — ${selected?.from_station ?? ''}`
-                      : `REPLY TO ${selected?.from_station ?? ''}`}
+                  : editor === 'aircraft_selcal'
+                    ? `SELCAL CALL — ${selectedAircraft ?? ''}`
+                    : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
+                      ? `ORDER TO ${selectedAircraft ?? ''}`
+                      : editor === 'oceanic' || editor === 'oceanic_preview'
+                        ? `OCEANIC CLEARANCE — ${selected?.from_station ?? ''}`
+                        : `REPLY TO ${selected?.from_station ?? ''}`}
           </h3>
           {editor === 'choice' && selected && <div className="space-y-4"><p className={cn('text-sm', muted)}>Select the clearance decision. No additional fields are required for refusal.</p><div className="grid grid-cols-2 gap-3"><button className="rounded-xl border border-emerald-500 bg-emerald-500/10 p-5 font-bold text-emerald-500" disabled={busy} onClick={() => setEditor('clearance')}>CLEAR <ChevronRight className="ml-1 inline h-4 w-4" /></button><button className="rounded-xl border border-red-500 bg-red-500/10 p-5 font-bold text-red-500" disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'REFUSED', client_request_id: requestId.current ?? crypto.randomUUID() })}>REFUSED</button></div></div>}
           {editor === 'clearance' && <form className="space-y-4" onSubmit={event => {
@@ -565,15 +614,20 @@ export default function AtcCpdlcPanel() {
             setEditor('oceanic_preview');
           }}>
             <p className="text-xs font-bold uppercase tracking-wider text-sky-400">STRUCTURED OCEANIC CLEARANCE</p>
-            <label className="block space-y-1 text-xs font-semibold">CLEARED TRACK / OCEANIC ROUTE
-              <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="TRACK C / MALOT 53N020W 54N030W" />
-            </label>
+            <div className="grid grid-cols-3 gap-3">
+              <label className="col-span-2 block space-y-1 text-xs font-semibold">CLEARED TRACK / ROUTE
+                <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="NAT TRACK E" />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold">TMI
+                <input maxLength={4} className={field} value={oceanic.tmi ?? ''} onChange={e => setOceanic({ ...oceanic, tmi: upper(e.target.value) })} placeholder="332" />
+              </label>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1 text-xs font-semibold">OCEANIC ENTRY POINT
-                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="MALOT" />
+                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="SEPHRR" />
               </label>
               <label className="block space-y-1 text-xs font-semibold">CROSSING TIME (UTC)
-                <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1420" />
+                <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1730" />
               </label>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -584,8 +638,15 @@ export default function AtcCpdlcPanel() {
                 <input required pattern="M0\.[0-9]{2}" maxLength={5} className={field} value={oceanic.mach} onChange={e => setOceanic({ ...oceanic, mach: upper(e.target.value).replace(',', '.') })} placeholder="M0.82" />
               </label>
             </div>
+            <label className="block space-y-1 text-xs font-semibold">SLOP OFFSET (STRATEGIC LATERAL OFFSET)
+              <select className={field} value={oceanic.slop ?? '0 NM'} onChange={e => setOceanic({ ...oceanic, slop: e.target.value })}>
+                <option value="0 NM">0 NM (CENTERLINE)</option>
+                <option value="1 NM RIGHT">1 NM RIGHT</option>
+                <option value="2 NM RIGHT">2 NM RIGHT</option>
+              </select>
+            </label>
             <label className="block space-y-1 text-xs font-semibold">TIME / LEVEL RESTRICTION (OPTIONAL)
-              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS MALOT NOT BEFORE 1420Z" />
+              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS SEPHRR NOT BEFORE 1730Z" />
             </label>
             <label className="block space-y-1 text-xs font-semibold">ADDITIONAL NOTE (OPTIONAL)
               <textarea className={field} rows={2} maxLength={400} value={oceanic.text ?? ''} onChange={e => setOceanic({ ...oceanic, text: upper(e.target.value) })} />
@@ -610,6 +671,28 @@ export default function AtcCpdlcPanel() {
               </button>
             </div>
           </div>}
+          {editor === 'aircraft_selcal' && selectedAircraft && <form className="space-y-4 rounded-xl border border-amber-500/30 p-4" onSubmit={event => { event.preventDefault(); void sendSelcalSignal(selectedAircraft); }}>
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-400">HF SELECTIVE CALLING — {selectedAircraft}</p>
+            <label className="block space-y-1 text-xs font-semibold">AIRCRAFT SELCAL CODE (4 LETTERS A-S, NO I/N/O)
+              <input
+                autoFocus
+                required
+                maxLength={5}
+                className={field}
+                value={selcalInput}
+                onChange={e => { setSelcalInput(upper(e.target.value)); setActionError(''); }}
+                placeholder="AB-CD"
+              />
+              <span className={muted}>Triggers the official dual-tone chime on the pilot&apos;s radio at full volume.</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold">
+              <input type="checkbox" checked={selcalCheck} onChange={e => setSelcalCheck(e.target.checked)} />
+              <span>SEND AS MANDATORY OCEANIC SELCAL CHECK</span>
+            </label>
+            <button disabled={busy || !selcalInput.trim()} className={cn(button, 'w-full bg-amber-500 text-black font-bold')}>
+              <BellRing className="h-4 w-4" /> {busy ? 'TRANSMITTING…' : 'TRANSMIT SELCAL TONES'}
+            </button>
+          </form>}
           {editor === 'enroute' && selected && renderEnrouteForm(() => setEditor('enroute_preview'))}
           {editor === 'enroute_preview' && selected && <div className="space-y-4">
             <p className={cn('text-xs', muted)}>CHECK THE ENROUTE CLEARANCE BEFORE SENDING</p>
@@ -736,6 +819,11 @@ export default function AtcCpdlcPanel() {
               <div className="flex items-center gap-2">
                 <Plane className="h-5 w-5 text-emerald-400" />
                 <span className="font-mono text-base font-bold">{selectedAircraft}</span>
+                {selectedAircraftObj?.selcal && (
+                  <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                    SELCAL {selectedAircraftObj.selcal}
+                  </span>
+                )}
               </div>
               <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-400">LOGGED ON</span>
             </div>
@@ -744,13 +832,16 @@ export default function AtcCpdlcPanel() {
               <button type="button" disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => { setEnroute(emptyEnroute); startEditor('aircraft_clearance'); }}>
                 <Send className="h-4 w-4" /> ORDER
               </button>
+              <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
+                <BellRing className="h-4 w-4" /> SELCAL
+              </button>
               <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500/50 text-amber-400 hover:bg-amber-500/10')} onClick={() => { setHandoverSessionId(recommendedHandoverId); startEditor('aircraft_handover'); }}>
                 <Radio className="h-4 w-4" /> TRANSFER
               </button>
               <button type="button" disabled={busy || !data?.available} className={button} onClick={() => startEditor('compose', selectedAircraft)}>
                 <MessageSquare className="h-4 w-4" /> FREE TEXT
               </button>
-              <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
+              <button type="button" disabled={busy || !data?.available} className={cn(button, 'col-span-2 border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
                 <PhoneOff className="h-4 w-4" /> END CPDLC
               </button>
             </div>
@@ -799,6 +890,7 @@ export default function AtcCpdlcPanel() {
               {connectedAircraft.map(ac => (
                 <button key={ac.callsign} type="button" disabled={!data?.available || busy} onClick={() => openAircraftPanel(ac.callsign)} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-bold text-emerald-400 hover:bg-emerald-500/20">
                   <span>{ac.callsign}</span>
+                  {ac.selcal && <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">{ac.selcal}</span>}
                   <ChevronRight className="h-3 w-3 opacity-70" />
                 </button>
               ))}
@@ -809,7 +901,7 @@ export default function AtcCpdlcPanel() {
           {!visibleMessages.length && <p className={cn('px-4 py-10 text-center text-sm', muted)}>{loading ? 'LOADING MESSAGES…' : data?.available === false ? 'CPDLC IS NOT AVAILABLE' : 'NO MESSAGES'}</p>}
         </>}
       </div>
-      <footer className={cn('shrink-0 border-t border-slate-500/20 px-4 py-2 text-[10px]', muted)}>CLICK LOGGED AIRCRAFT FOR DIRECT ORDERS · ACK DOES NOT GRANT A CLEARANCE</footer>
+      <footer className={cn('shrink-0 border-t border-slate-500/20 px-4 py-2 text-[10px]', muted)}>CLICK LOGGED AIRCRAFT FOR DIRECT ORDERS & SELCAL · ACK DOES NOT GRANT A CLEARANCE</footer>
     </aside>
   </div>, document.body) : null;
 
