@@ -10,6 +10,7 @@ import AtcEnLigneModal from '@/components/AtcEnLigneModal';
 import FlightStripBoardWrapper from '@/components/FlightStripBoardWrapper';
 import AtcNonControlesPanel from '@/components/AtcNonControlesPanel';
 import AtcGestionParkingsPanel from '@/components/AtcGestionParkingsPanel';
+import NatTracksBoard from '@/components/cpdlc/NatTracksBoard';
 import { getTypeWake } from '@/lib/wake-turbulence';
 import { formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -186,8 +187,8 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
       pending_transfer_aeroport: plan.pending_transfer_aeroport || null,
       pending_transfer_position: plan.pending_transfer_position || null,
       siavi_avion_id: plan.siavi_avion_id || null,
-        medevac_segment_index: plan.medevac_segment_index ?? null,
-        medevac_total_segments: plan.medevac_total_segments ?? null,
+      medevac_segment_index: plan.medevac_segment_index ?? null,
+      medevac_total_segments: plan.medevac_total_segments ?? null,
       sid_depart: plan.sid_depart || null,
       star_arrivee: plan.star_arrivee || null,
       route_ifr: plan.route_ifr || null,
@@ -342,6 +343,13 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
     );
   }
 
+  const isOceanicIzoc = session.aeroport.toUpperCase().startsWith('IZOC');
+  const activeOceanicFlights = [
+    ...plansChezMoi.map(p => ({ callsign: p.numero_vol, route: p.strip_route || p.route_ifr, fl: p.strip_fl || p.niveau_croisiere })),
+    ...plansAuto.map(p => ({ callsign: p.numero_vol })),
+    ...plansOrphelins.map(p => ({ callsign: p.numero_vol })),
+  ];
+
   return (
     <div className="atc-console">
       <div className="flex items-center gap-2 flex-wrap shrink-0">
@@ -373,7 +381,29 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col gap-2">
-        {!plansChezMoi || plansChezMoi.length === 0 ? (
+        {isOceanicIzoc ? (
+          <div className="flex-1 min-h-0 flex flex-col gap-2">
+            <div className="flex-1 min-h-0">
+              <NatTracksBoard activeFlights={activeOceanicFlights} />
+            </div>
+            {(plansChezMoi?.length || 0) > 0 && (
+              <div className="max-h-48 overflow-auto shrink-0">
+                <FlightStripBoardWrapper
+                  allStrips={plansChezMoi}
+                  plansATraiter={plansChezMoi.filter((s) => ['depose', 'en_attente'].includes(s.statut)).map((s) => s.id)}
+                  atcPosition={session.position}
+                  atcAeroport={session.aeroport}
+                  onlineSessions={[
+                    ...sessionsEnServiceSafe.map((s) => ({ aeroport: s.aeroport, position: s.position, user_id: s.user_id })),
+                    ...afisEnServiceSafe
+                      .filter((s) => s.est_afis)
+                      .map((s) => ({ aeroport: s.aeroport, position: 'AFIS', user_id: s.user_id })),
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+        ) : !plansChezMoi || plansChezMoi.length === 0 ? (
           <div className="flex-1 rounded-xl border border-dashed border-slate-600/60 bg-slate-950/20 flex flex-col items-center justify-center text-center px-6">
             <div className="h-12 w-12 rounded-xl bg-slate-800/70 border border-slate-700 flex items-center justify-center mb-3">
               <Plane className="h-6 w-6 text-slate-500" />
