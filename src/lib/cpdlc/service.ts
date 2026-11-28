@@ -12,6 +12,11 @@ type Row = Omit<CpdlcMessage, 'incoming' | 'acknowledged'> & { sender_user_ids: 
 type Context = { userId: string; plan: Plan | null; station: CpdlcStation | null; stations: CpdlcStation[]; mode: 'pilot' | 'atc' };
 const PLAN_FIELDS = 'id,numero_vol,pilote_id,copilote_id,statut';
 
+function isOperationalAtcInstruction(body: string): boolean {
+  const upperBody = body.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+  return /^(OCEANIC CLEARANCE\b|CLEARED\b|CLIMB\b|DESCEND\b|MAINTAIN\b|FLY HEADING\b|TURN\b|PROCEED\b|DIRECT\b|SQUAWK\b|CONTACT\b|MONITOR\b|REPORT\b|CROSS\b|REDUCE SPEED\b|INCREASE SPEED\b)/.test(upperBody);
+}
+
 function checked(error: { message?: string; code?: string } | null) {
   if (error) {
     console.error('[cpdlc]', error.code, error.message);
@@ -141,7 +146,14 @@ export async function readInbox(admin: Admin, context: Context): Promise<CpdlcIn
     messages: rows.map(({ sender_user_ids: _senders, client_request_id: _key, ...row }) => {
       const incoming = row.recipient_user_ids.includes(context.userId);
       const pilotReceived = context.mode === 'atc' && !incoming && row.payload.pilot_acknowledged === true && ['SENT', 'CLEAR'].includes(row.status);
-      return { ...row, status: pilotReceived ? 'PILOT_RECEIVED' : row.status, incoming, acknowledged: acknowledged.has(row.id) };
+      const operational = row.payload.sender_mode === 'atc' && isOperationalAtcInstruction(row.body);
+      return {
+        ...row,
+        status: pilotReceived ? 'PILOT_RECEIVED' : row.status,
+        response_required: row.response_required || operational,
+        incoming,
+        acknowledged: acknowledged.has(row.id),
+      };
     }),
   };
 }
@@ -266,9 +278,10 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
   const target = matching[0];
   if (!target) throw new CpdlcError('STATION NOT AVAILABLE', 404);
   if (target.id === context.plan?.id) throw new CpdlcError('CANNOT SEND TO OWN STATION');
+  const operational = context.mode === 'atc' && isOperationalAtcInstruction(text);
   return apply(admin, context, 'send', { ...base, to_station: to, recipient_user_ids: crew(target), recipient_plan_id: target.id,
-    kind: 'FREE_TEXT', body: text, response_required: false,
-    payload: { sender_mode: context.mode, recipient_mode: 'pilot', airport: context.station?.code ?? null, sender_session_id: context.station?.session_id ?? null } });
+    kind: 'FREE_TEXT', body: text, response_required: operational,
+    payload: { sender_mode: context.mode, recipient_mode: 'pilot', airport: context.station?.code ?? null, sender_session_id: context.station?.session_id ?? null, operational } });
 }
 
 async function respond(admin: Admin, context: Context, body: Record<string, unknown>, requestId: string): Promise<string> {
@@ -278,7 +291,12 @@ async function respond(admin: Admin, context: Context, body: Record<string, unkn
   if (!['CLEAR', 'REFUSED', 'WILCO', 'UNABLE', 'STANDBY', 'ROGER', 'FREE_TEXT'].includes(response)) throw new CpdlcError('INVALID RESPONSE');
   if (['ATIS', 'WX', 'SYSTEM'].includes(parent.kind)) throw new CpdlcError('INFORMATION MESSAGE - ACK ONLY');
   if (['CLEAR', 'REFUSED'].includes(response) && (!isAtc || parent.kind !== 'CLEARANCE')) throw new CpdlcError('CLEARANCE RESPONSE NOT ALLOWED', 403);
-  if (['WILCO', 'UNABLE', 'STANDBY'].includes(response) && (isAtc || parent.kind !== 'RESPONSE' || parent.payload.response !== 'CLEAR')) throw new CpdlcError('OPERATIONAL RESPONSE REQUIRES A CLEARANCE', 403);
+  const parentIsClearanceOrOrder =
+    (parent.kind === 'RESPONSE' && parent.payload.response === 'CLEAR') ||
+    (parent.payload.sender_mode === 'atc' && isOperationalAtcInstruction(parent.body));
+  if (['WILCO', 'UNABLE', 'STANDBY'].includes(response) && (isAtc || !parentIsClearanceOrOrder)) {
+    throw new CpdlcError('OPERATIONAL RESPONSE REQUIRES A CLEARANCE', 403);
+  }
   if (!isAtc) {
     const { data, error } = await admin.from('cpdlc_receipts').select('message_id').eq('message_id', parent.id).eq('user_id', context.userId).maybeSingle();
     checked(error);
@@ -300,10 +318,11 @@ async function respond(admin: Admin, context: Context, body: Record<string, unkn
     if (!plan || !ACTIVE_PLANS.includes(plan.statut)) throw new CpdlcError('FLIGHT STATION NO LONGER ACTIVE', 409);
     recipientIds = crew(plan);
   }
+  const operationalReply = response === 'CLEAR' || (response === 'FREE_TEXT' && isAtc && isOperationalAtcInstruction(text));
   return apply(admin, context, 'reply', { message_id: parent.id, client_request_id: requestId,
     from_station: context.plan ? parent.to_station : context.station!.code, to_station: parent.from_station,
     sender_user_ids: context.plan ? crew(context.plan) : [context.userId], recipient_user_ids: recipientIds,
     plan_id: context.plan?.id ?? parent.plan_id, recipient_plan_id: targetMode === 'pilot' ? parent.plan_id : null, assigned_session_id: assigned,
-    kind: 'RESPONSE', body: text, status: response === 'FREE_TEXT' ? 'SENT' : response, response_required: response === 'CLEAR',
-    payload: { sender_mode: context.mode, recipient_mode: targetMode, response, airport: routingAirport, sender_session_id: context.station?.session_id ?? null } });
+    kind: 'RESPONSE', body: text, status: response === 'FREE_TEXT' ? 'SENT' : response, response_required: operationalReply,
+    payload: { sender_mode: context.mode, recipient_mode: targetMode, response, airport: routingAirport, sender_session_id: context.station?.session_id ?? null, operational: operationalReply } });
 }
