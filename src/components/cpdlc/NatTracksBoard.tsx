@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, GripVertical, Plane, Plus, RotateCcw, X } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowRight, GripVertical, Loader2, Plane, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
 import type { StripData } from '@/components/FlightStrip';
 
 export type NatCourse = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
@@ -111,14 +113,17 @@ function extractSelcalFromStrip(strip?: StripData): string | undefined {
 export interface NatTracksBoardProps {
   strips?: StripData[];
   activeFlights?: { callsign: string; route?: string | null; fl?: string | null; selcal?: string | null }[];
+  onRefresh?: () => void;
 }
 
-export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatTracksBoardProps) {
+export default function NatTracksBoard({ strips = [], activeFlights = [], onRefresh }: NatTracksBoardProps) {
+  const router = useRouter();
   const [placements, setPlacements] = useState<Record<string, FlightPlacement>>({});
   const [cpdlcSelcalMap, setCpdlcSelcalMap] = useState<Record<string, string>>({});
   const [cpdlcFlMap, setCpdlcFlMap] = useState<Record<string, string>>({});
   const [draggedCallsign, setDraggedCallsign] = useState<string | null>(null);
   const [dragOverCell, setDragOverCell] = useState<string | null>(null);
+  const [releasingCallsign, setReleasingCallsign] = useState<string | null>(null);
   const [pickerTarget, setPickerTarget] = useState<{ trackId: string; slot: SlotKey; label: string } | null>(null);
   const [manualCallsign, setManualCallsign] = useState('');
   const [editingStrip, setEditingStrip] = useState<{ callsign: string; selcal: string; fl: string } | null>(null);
@@ -253,6 +258,39 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
     });
   }
 
+  async function releaseToAutomonitoring(callsign: string) {
+    const clean = callsign.toUpperCase().trim();
+    if (!clean) return;
+    const strip =
+      flightInfoByCallsign[clean]?.strip ??
+      strips.find(s => s.numero_vol.toUpperCase().trim() === clean);
+
+    removeFlight(clean);
+
+    if (!strip) {
+      toast.info(clean + ' retiré du tableau NAT');
+      return;
+    }
+
+    setReleasingCallsign(clean);
+    try {
+      const res = await fetch('/api/plans-vol/' + strip.id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'transferer', automonitoring: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Erreur lors du passage en autosurveillance');
+      toast.success(clean + ' passé en autosurveillance');
+      onRefresh?.();
+      router.refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setReleasingCallsign(null);
+    }
+  }
+
   function handleDragStart(e: React.DragEvent, callsign: string) {
     const clean = callsign.toUpperCase().trim();
     setDraggedCallsign(clean);
@@ -285,6 +323,18 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
     if (cs) removeFlight(cs.toUpperCase().trim());
   }
 
+  function handleDropOnTrash(e: React.DragEvent) {
+    e.preventDefault();
+    setDragOverCell(null);
+    const cs =
+      e.dataTransfer.getData('application/x-nat-flight') ||
+      e.dataTransfer.getData('text/plain') ||
+      draggedCallsign ||
+      '';
+    setDraggedCallsign(null);
+    if (cs) void releaseToAutomonitoring(cs);
+  }
+
   function renderCellFlights(track: NatTrackDef, slot: SlotKey, pointLabel: string) {
     const theme = COURSE_THEME[track.course];
     const flights = Object.entries(placements).filter(
@@ -309,19 +359,17 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
                 setDragOverCell(null);
               }}
               onClick={() => setEditingStrip({ callsign: cs, selcal, fl })}
-              title="Glisser pour déplacer · Cliquer pour éditer SELCAL / Altitude"
+              title="Glisser pour déplacer (ou vers la poubelle rouge pour autosurveillance) · Cliquer pour éditer SELCAL / Altitude"
               className={[
                 'group/strip flex w-full cursor-grab items-center justify-between gap-1.5 rounded-md border border-slate-700/90 border-l-[3px] bg-slate-950/95 px-1.5 py-1 font-mono text-[11px] shadow-sm transition hover:border-cyan-400/70 hover:bg-slate-900 active:cursor-grabbing',
                 theme.stripAccent,
               ].join(' ')}
             >
-              {/* Gauche : poignée + Callsign */}
               <div className="flex min-w-0 items-center gap-1">
                 <GripVertical size={11} className="shrink-0 text-slate-600 group-hover/strip:text-slate-400" />
                 <span className="truncate font-black tracking-wide text-white">{displayCs}</span>
               </div>
 
-              {/* Droite : SELCAL + Altitude + Actions hover */}
               <div className="flex shrink-0 items-center gap-1">
                 <span
                   className={
@@ -512,72 +560,106 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         </div>
       </div>
 
-      {/* File d'attente océanique */}
-      <div
-        onDragOver={e => {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          if (dragOverCell !== 'STAGING') setDragOverCell('STAGING');
-        }}
-        onDragLeave={() => {
-          if (dragOverCell === 'STAGING') setDragOverCell(null);
-        }}
-        onDrop={handleDropOnStaging}
-        className={[
-          'shrink-0 rounded-xl border px-3 py-2 transition-colors',
-          dragOverCell === 'STAGING'
-            ? 'border-cyan-400 bg-cyan-950/30'
-            : 'border-slate-700/80 bg-slate-900/85',
-        ].join(' ')}
-      >
-        <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono">
-          <span className="font-bold uppercase tracking-wider text-slate-300">
-            STRIPS OCÉANIQUES EN ATTENTE ({stagingStrips.length})
-          </span>
-          <span className="text-slate-400">Glisser un strip vers une case P1–P4 du tableau</span>
+      {/* Barre du bas : File d'attente océanique + Carré rouge poubelle Autosurveillance à droite */}
+      <div className="flex shrink-0 items-stretch gap-2">
+        <div
+          onDragOver={e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (dragOverCell !== 'STAGING') setDragOverCell('STAGING');
+          }}
+          onDragLeave={() => {
+            if (dragOverCell === 'STAGING') setDragOverCell(null);
+          }}
+          onDrop={handleDropOnStaging}
+          className={[
+            'min-w-0 flex-1 rounded-xl border px-3 py-2 transition-colors',
+            dragOverCell === 'STAGING'
+              ? 'border-cyan-400 bg-cyan-950/30'
+              : 'border-slate-700/80 bg-slate-900/85',
+          ].join(' ')}
+        >
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono">
+            <span className="font-bold uppercase tracking-wider text-slate-300">
+              STRIPS OCÉANIQUES EN ATTENTE ({stagingStrips.length})
+            </span>
+            <span className="hidden text-slate-400 sm:inline">Glisser un strip vers une case P1–P4 du tableau</span>
+          </div>
+
+          {stagingStrips.length === 0 ? (
+            <p className="py-1 font-mono text-xs text-slate-500">
+              Aucun strip en attente — déposez un mini-strip ici pour le retirer d&apos;une Track.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {stagingStrips.map(strip => {
+                const cs = strip.numero_vol.toUpperCase().trim();
+                const meta = flightInfoByCallsign[cs];
+                const selcal = meta?.selcal;
+                const fl = meta?.fl;
+
+                return (
+                  <div
+                    key={strip.id}
+                    draggable
+                    onDragStart={e => handleDragStart(e, cs)}
+                    onDragEnd={() => {
+                      setDraggedCallsign(null);
+                      setDragOverCell(null);
+                    }}
+                    className="inline-flex cursor-grab items-center gap-2 rounded-lg border border-sky-500/40 border-l-[3px] border-l-cyan-400 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white shadow hover:border-cyan-400 active:cursor-grabbing"
+                  >
+                    <GripVertical size={13} className="text-slate-500" />
+                    <span className="font-black tracking-wide text-white">{cs === '????' ? 'NO CALL' : cs}</span>
+                    {selcal && (
+                      <span className="rounded border border-amber-400/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        {selcal}
+                      </span>
+                    )}
+                    <span className="text-xs font-semibold text-cyan-300">{fl || 'FL---'}</span>
+                    {strip.aeroport_depart && strip.aeroport_arrivee && (
+                      <span className="text-[10px] text-slate-400">
+                        {strip.aeroport_depart}→{strip.aeroport_arrivee}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {stagingStrips.length === 0 ? (
-          <p className="py-1 font-mono text-xs text-slate-500">
-            Aucun strip en attente — déposez un mini-strip ici pour le retirer d&apos;une Track.
-          </p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {stagingStrips.map(strip => {
-              const cs = strip.numero_vol.toUpperCase().trim();
-              const meta = flightInfoByCallsign[cs];
-              const selcal = meta?.selcal;
-              const fl = meta?.fl;
-
-              return (
-                <div
-                  key={strip.id}
-                  draggable
-                  onDragStart={e => handleDragStart(e, cs)}
-                  onDragEnd={() => {
-                    setDraggedCallsign(null);
-                    setDragOverCell(null);
-                  }}
-                  className="inline-flex cursor-grab items-center gap-2 rounded-lg border border-sky-500/40 border-l-[3px] border-l-cyan-400 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white shadow hover:border-cyan-400 active:cursor-grabbing"
-                >
-                  <GripVertical size={13} className="text-slate-500" />
-                  <span className="font-black tracking-wide text-white">{cs === '????' ? 'NO CALL' : cs}</span>
-                  {selcal && (
-                    <span className="rounded border border-amber-400/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                      {selcal}
-                    </span>
-                  )}
-                  <span className="text-xs font-semibold text-cyan-300">{fl || 'FL---'}</span>
-                  {strip.aeroport_depart && strip.aeroport_arrivee && (
-                    <span className="text-[10px] text-slate-400">
-                      {strip.aeroport_depart}→{strip.aeroport_arrivee}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {/* Carré rouge poubelle = Release vers Autosurveillance */}
+        <div
+          onDragOver={e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (dragOverCell !== 'TRASH') setDragOverCell('TRASH');
+          }}
+          onDragLeave={() => {
+            if (dragOverCell === 'TRASH') setDragOverCell(null);
+          }}
+          onDrop={handleDropOnTrash}
+          title="Glisser-déposer un strip ici pour le passer en autosurveillance (Release)"
+          className={[
+            'flex w-28 shrink-0 flex-col items-center justify-center rounded-xl border-2 px-2 py-2 text-center font-mono transition-all select-none',
+            dragOverCell === 'TRASH'
+              ? 'scale-105 border-red-400 bg-red-600/45 text-white shadow-lg shadow-red-600/30'
+              : 'border-red-600/75 bg-red-950/60 text-red-200 hover:border-red-500 hover:bg-red-900/50',
+          ].join(' ')}
+        >
+          {releasingCallsign ? (
+            <Loader2 className="h-5 w-5 animate-spin text-red-200" />
+          ) : (
+            <Trash2 className={dragOverCell === 'TRASH' ? 'h-5 w-5 text-white' : 'h-5 w-5 text-red-400'} />
+          )}
+          <span className="mt-1 text-[10px] font-black uppercase tracking-wider leading-tight">
+            {releasingCallsign ? releasingCallsign : 'AUTOSURV.'}
+          </span>
+          <span className="mt-0.5 text-[9px] text-red-300/80 leading-none">
+            Glisser ici
+          </span>
+        </div>
       </div>
 
       {/* Modal d'ajout sur un point */}
