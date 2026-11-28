@@ -131,3 +131,7 @@
 .sendFailedAmber { color:#f59e0b; font-weight:700; }
 .tokenCyan { color:#38bdf8; }
 .outgoingGreenStrip { display:inline-block; background-color:#22c55e; color:#03150a; font-weight:700; padding:2px 6px; }
+/* SELCAL Alert Indicator */
+.selcalBanner { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; margin-bottom:8px; border-radius:7px; border:1px solid #f59e0b; background:linear-gradient(90deg,#451a03,#78350f); color:#fde68a; font:800 12px ui-monospace,monospace; letter-spacing:.08em; animation:selcalPulse .75s infinite alternate; }
+.selcalBanner button { background:#f59e0b; color:#1c0a00; font:800 10px ui-monospace,monospace; padding:3px 8px; border-radius:4px; }
+@keyframes selcalPulse { from { opacity:1; box-shadow:0 0 12px #f59e0b88; } to { opacity:.65; box-shadow:0 0 2px #f59e0b33; } }
