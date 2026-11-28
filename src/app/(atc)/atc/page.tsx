@@ -10,7 +10,6 @@ import AtcEnLigneModal from '@/components/AtcEnLigneModal';
 import FlightStripBoardWrapper from '@/components/FlightStripBoardWrapper';
 import AtcNonControlesPanel from '@/components/AtcNonControlesPanel';
 import AtcGestionParkingsPanel from '@/components/AtcGestionParkingsPanel';
-import NatTracksBoard from '@/components/cpdlc/NatTracksBoard';
 import { getTypeWake } from '@/lib/wake-turbulence';
 import { formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -344,11 +343,6 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
   }
 
   const isOceanicIzoc = session.aeroport.toUpperCase().startsWith('IZOC');
-  const activeOceanicFlights = [
-    ...plansChezMoi.map(p => ({ callsign: p.numero_vol, route: p.strip_route || p.route_ifr, fl: p.strip_fl || p.niveau_croisiere })),
-    ...plansAuto.map(p => ({ callsign: p.numero_vol })),
-    ...plansOrphelins.map(p => ({ callsign: p.numero_vol })),
-  ];
 
   return (
     <div className="atc-console">
@@ -381,29 +375,7 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col gap-2">
-        {isOceanicIzoc ? (
-          <div className="flex-1 min-h-0 flex flex-col gap-2">
-            <div className="flex-1 min-h-0">
-              <NatTracksBoard activeFlights={activeOceanicFlights} />
-            </div>
-            {(plansChezMoi?.length || 0) > 0 && (
-              <div className="max-h-48 overflow-auto shrink-0">
-                <FlightStripBoardWrapper
-                  allStrips={plansChezMoi}
-                  plansATraiter={plansChezMoi.filter((s) => ['depose', 'en_attente'].includes(s.statut)).map((s) => s.id)}
-                  atcPosition={session.position}
-                  atcAeroport={session.aeroport}
-                  onlineSessions={[
-                    ...sessionsEnServiceSafe.map((s) => ({ aeroport: s.aeroport, position: s.position, user_id: s.user_id })),
-                    ...afisEnServiceSafe
-                      .filter((s) => s.est_afis)
-                      .map((s) => ({ aeroport: s.aeroport, position: 'AFIS', user_id: s.user_id })),
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-        ) : !plansChezMoi || plansChezMoi.length === 0 ? (
+        {!isOceanicIzoc && (!plansChezMoi || plansChezMoi.length === 0) ? (
           <div className="flex-1 rounded-xl border border-dashed border-slate-600/60 bg-slate-950/20 flex flex-col items-center justify-center text-center px-6">
             <div className="h-12 w-12 rounded-xl bg-slate-800/70 border border-slate-700 flex items-center justify-center mb-3">
               <Plane className="h-6 w-6 text-slate-500" />
@@ -436,7 +408,7 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
         />
       </div>
 
-      <AtcGestionParkingsPanel aeroport={session.aeroport} />
+      {!isOceanicIzoc && <AtcGestionParkingsPanel aeroport={session.aeroport} />}
     </div>
   );
 }
