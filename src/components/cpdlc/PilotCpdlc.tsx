@@ -7,15 +7,23 @@ import { useCpdlc } from '@/hooks/useCpdlc';
 import { useCpdlcAlarm } from './useCpdlcAlarm';
 import type { CpdlcCommand, CpdlcInit } from '@/lib/cpdlc/types';
 import styles from './pilot.module.css';
-import { departureRequestText, oceanicRequestText, validateInit } from '@/lib/cpdlc/policy';
+import { departureRequestText, normalizeSelcal, oceanicRequestText, validateInit } from '@/lib/cpdlc/policy';
+import { playSelcalChime } from '@/lib/cpdlc/selcal';
 
 type Page = 'MAIN' | 'ATC_MENU' | 'AOC_MENU' | 'LOGON' | 'REQ' | 'POS' | 'OCEANIC' | 'INIT' | 'WX' | 'ATIS' | 'FREE' | 'RECEIVED' | 'SENT';
 type Line = { label: string; value?: string; action: () => void; disabled?: boolean };
 
 const REASONS = ['NONE', 'DUE TO WEATHER', 'DUE TO A/C PERF', 'DUE TO TURBULENCE'] as const;
+const SLOP_OPTIONS = ['0 NM (CENTERLINE)', '1 NM RIGHT', '2 NM RIGHT'] as const;
 const emptyInit: CpdlcInit = { flight_no: '', dep: '', dest: '', altn: '', ete: '', utc: '', date: '', gate: '', atis_id: '', aircraft_type: '', station: '', text: '' };
 const upper = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 const time = (value: string) => new Date(value).toISOString().slice(11, 16).replace(':', '') + 'Z';
+const todayTmi = () => {
+  const now = new Date();
+  const start = Date.UTC(now.getUTCFullYear(), 0, 0);
+  const day = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - start) / 86_400_000);
+  return String(day).padStart(3, '0');
+};
 
 const PILOT_FINAL_STATUSES = ['WILCO', 'UNABLE', 'ROGER', 'REFUSED', 'CLOSED'];
 
@@ -38,7 +46,7 @@ function pagesFor(body: string): string[] {
 }
 
 function highlightAirbusTokens(text: string): ReactNode[] {
-  const tokenRegex = /\b(FL\d{3}|M0\.\d{2}|TRACK\s+[A-Z0-9]+|\d{3,5}\s?FT|\d{3}\.\d{2,3}|[0-7]{4}|STANDBY|UNABLE|[A-Z]{4,5}(?:_[A-Z]{3})?)\b/g;
+  const tokenRegex = /\b(FL\d{3}|M0\.\d{2}|TRACK\s+[A-Z0-9]+|TMI\s+\d{3}[A-Z]?|SLOP\s+\d\s?NM\s?RIGHT|[A-Z]{2}-[A-Z]{2}|\d{3,5}\s?FT|\d{3}\.\d{2,3}|[0-7]{4}|STANDBY|UNABLE|[A-Z]{4,5}(?:_[A-Z]{3})?)\b/g;
   const parts: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -48,7 +56,7 @@ function highlightAirbusTokens(text: string): ReactNode[] {
       parts.push(text.slice(lastIndex, match.index));
     }
     const token = match[0];
-    const isKeyword = !['CLEARED', 'CLIMB', 'DESCEND', 'DIRECT', 'MAINTAIN', 'SPEED', 'HEADING', 'CONTACT', 'SQUAWK', 'REQUEST', 'DEPARTURE', 'REPORT', 'VOICE', 'SERVICE', 'TERMINATED', 'AUTHORITY', 'HANDOVER', 'NOTIFY', 'LOGON', 'ACCEPTED', 'CURRENT', 'STATION', 'CALLSIGN', 'NUMBER', 'LEVEL', 'OCEANIC', 'CLEARANCE', 'CROSS', 'ROUTE', 'ENTRY'].includes(token);
+    const isKeyword = !['CLEARED', 'CLIMB', 'DESCEND', 'DIRECT', 'MAINTAIN', 'SPEED', 'HEADING', 'CONTACT', 'SQUAWK', 'REQUEST', 'DEPARTURE', 'REPORT', 'VOICE', 'SERVICE', 'TERMINATED', 'AUTHORITY', 'HANDOVER', 'NOTIFY', 'LOGON', 'ACCEPTED', 'CURRENT', 'STATION', 'CALLSIGN', 'NUMBER', 'LEVEL', 'OCEANIC', 'CLEARANCE', 'CROSS', 'ROUTE', 'ENTRY', 'SELCAL', 'CHECK', 'CONFIRM'].includes(token);
     parts.push(
       isKeyword ? <span key={key++} className={styles.tokenCyan}>{token}</span> : token,
     );
@@ -100,6 +108,8 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   const [init, setInit] = useState<CpdlcInit>(emptyInit);
   const [currentAtc, setCurrentAtc] = useState('');
   const [logonStation, setLogonStation] = useState('');
+  const [selcalCode, setSelcalCode] = useState('');
+  const [selcalAlert, setSelcalAlert] = useState<{ code: string; from: string } | null>(null);
   const [reqAlt, setReqAlt] = useState('');
   const [reqDirect, setReqDirect] = useState('');
   const [reqSpeed, setReqSpeed] = useState('');
@@ -111,13 +121,14 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   const [posNext, setPosNext] = useState('');
   const [posEta, setPosEta] = useState('');
   const [posEnsuing, setPosEnsuing] = useState('');
-  const [ocaStation, setOcaStation] = useState('');
+  const [ocaStation, setOcaStation] = useState('IZOC');
   const [ocaEntry, setOcaEntry] = useState('');
   const [ocaEta, setOcaEta] = useState('');
   const [ocaLevel, setOcaLevel] = useState('');
   const [ocaMach, setOcaMach] = useState('');
   const [ocaRoute, setOcaRoute] = useState('');
-  const [ocaMaxLevel, setOcaMaxLevel] = useState('');
+  const [ocaTmi, setOcaTmi] = useState(() => todayTmi());
+  const [ocaSlopIndex, setOcaSlopIndex] = useState(0);
   const [airports, setAirports] = useState(['', '', '', '']);
   const [wxType, setWxType] = useState<'METAR' | 'TAF'>('METAR');
   const [atisAirport, setAtisAirport] = useState('');
@@ -131,6 +142,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const scratchInput = useRef<HTMLInputElement>(null);
   const newestSeen = useRef<string | null>(null);
+  const playedSelcalIds = useRef<Set<string>>(new Set());
   const autoAckedRef = useRef<Set<string>>(new Set());
   const autoCloseTimer = useRef<number | null>(null);
   const [position, setPosition] = useState({ x: 16, y: 16 });
@@ -204,6 +216,16 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       setSelected(newest.id);
       setMessagePage(0);
       const bodyUpper = upper(newest.body);
+      const selcalCall = bodyUpper.match(/^SELCAL\s+([A-Z]{2}-?[A-Z]{2})/);
+      if (selcalCall && !playedSelcalIds.current.has(newest.id)) {
+        playedSelcalIds.current.add(newest.id);
+        const formatted = selcalCall[1].replace(/^([A-Z]{2})([A-Z]{2})$/, '$1-$2');
+        if (!selcalCode || formatted === selcalCode) {
+          if (!selcalCode) setSelcalCode(formatted);
+          playSelcalChime(formatted);
+          setSelcalAlert({ code: formatted, from: upper(newest.from_station) });
+        }
+      }
       const ndaMatch = bodyUpper.match(/NEXT DATA AUTHORITY\s+([A-Z0-9_]{4,12})/);
       if (ndaMatch) {
         const nextAtc = ndaMatch[1];
@@ -218,7 +240,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         setCurrentAtc('');
       }
     }
-  }, [unread, init.flight_no, data?.station]);
+  }, [unread, init.flight_no, data?.station, selcalCode]);
   useEffect(() => { setMessagePage(0); setSelectedAction(null); }, [message?.id, message?.status, message?.acknowledged, draft, closed]);
   const close = useCallback(() => { setOpen(false); trigger.current?.focus(); }, []);
   const clamp = useCallback((x: number, y: number) => ({
@@ -255,7 +277,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     if (next === 'FREE' && !to && currentAtc) setTo(currentAtc);
     if (next === 'INIT' && !init.station && currentAtc) setInit(prev => ({ ...prev, station: currentAtc }));
     if (next === 'LOGON' && !logonStation && currentAtc) setLogonStation(currentAtc);
-    if (next === 'OCEANIC' && !ocaStation && currentAtc) setOcaStation(currentAtc);
+    if (next === 'OCEANIC' && !ocaStation) setOcaStation(currentAtc || 'IZOC');
   };
   const execute = async (command: CpdlcCommand, success = 'MESSAGE SENT', onSent?: () => void) => {
     setNotice('');
@@ -322,7 +344,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     void execute({ action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: dest, text: lines.join('\n'), client_request_id: crypto.randomUUID() }, 'POSITION REPORT SENT');
   };
   const buildOceanicRequest = () => {
-    const station = ocaStation || currentAtc;
+    const station = ocaStation || currentAtc || 'IZOC';
     try {
       const text = oceanicRequestText({
         flight_no: init.flight_no,
@@ -332,7 +354,9 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         level: ocaLevel,
         mach: ocaMach,
         track_route: ocaRoute,
-        max_level: ocaMaxLevel || undefined,
+        tmi: ocaTmi || undefined,
+        slop: SLOP_OPTIONS[ocaSlopIndex],
+        selcal: selcalCode || undefined,
       });
       void execute(
         { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: station.split('_')[0], text, client_request_id: crypto.randomUUID() },
@@ -348,8 +372,10 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       if (!init.flight_no) { setNotice('ENTER ATC FLT NBR'); return; }
       if (!/^[A-Z0-9_]{4,12}$/.test(logonStation)) { setNotice('INVALID STATION FORMAT'); return; }
       const targetAtc = logonStation;
+      const lines = [`LOGON REQUEST`, `FLT ${init.flight_no}`, `STATION ${targetAtc}`];
+      if (selcalCode) lines.push(`SELCAL ${selcalCode}`);
       return execute(
-        { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: targetAtc, text: `LOGON REQUEST\nFLT ${init.flight_no}\nSTATION ${targetAtc}`, client_request_id },
+        { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: targetAtc, text: lines.join('\n'), client_request_id },
         `LOGON SENT TO ${targetAtc}`,
         () => setCurrentAtc(targetAtc),
       );
@@ -367,6 +393,15 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     if (key === 'route') { if (text && !/^[A-Z]{4}\/[A-Z]{4}$/.test(text)) { setNotice('ORIG/DEST FORMAT XXXX/XXXX'); return; } const [dep = '', dest = ''] = text.split('/'); setInit(previous => ({ ...previous, dep, dest })); }
     else if (key.startsWith('init.')) setInit(previous => ({ ...previous, [key.slice(5)]: text }));
     else if (key === 'logon.station') setLogonStation(text);
+    else if (key === 'logon.selcal') {
+      if (!text) { setSelcalCode(''); return; }
+      try {
+        setSelcalCode(normalizeSelcal(text));
+        setNotice('');
+      } catch (reason) {
+        setNotice(upper(reason instanceof Error ? reason.message : 'INVALID SELCAL'));
+      }
+    }
     else if (key === 'req.alt') setReqAlt(text);
     else if (key === 'req.direct') setReqDirect(text);
     else if (key === 'req.speed') setReqSpeed(text);
@@ -383,7 +418,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     else if (key === 'oca.level') setOcaLevel(text);
     else if (key === 'oca.mach') setOcaMach(text.replace(',', '.'));
     else if (key === 'oca.route') setOcaRoute(text);
-    else if (key === 'oca.max') setOcaMaxLevel(text);
+    else if (key === 'oca.tmi') setOcaTmi(text.replace(/^TMI/, ''));
     else if (key.startsWith('wx.')) setAirports(previous => previous.map((old, index) => index === Number(key.slice(3)) ? text : old));
     else if (key === 'airport') setAtisAirport(text);
     else if (key === 'to') setTo(text);
@@ -433,6 +468,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     if (page === 'LOGON') {
       left[0] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
       right[0] = editLine('NOTIFY TO', 'logon.station', logonStation, '[    ]');
+      left[1] = editLine('SELCAL CODE', 'logon.selcal', selcalCode, '[AB-CD]');
+      right[1] = {
+        label: 'TEST SELCAL',
+        value: selcalCode || 'NONE',
+        disabled: !selcalCode,
+        action: () => { if (selcalCode) { playSelcalChime(selcalCode); setNotice(`SELCAL ${selcalCode} TESTED`); } },
+      };
       left[2] = { label: 'CURRENT ATC', value: currentAtc || 'NONE', action: () => {} };
       right[2] = { label: 'STATUS', value: currentAtc ? 'LOGGED ON' : 'NOT LOGGED', action: () => {} };
       if (currentAtc) {
@@ -465,14 +507,16 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       left[3] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
       right[3] = { label: 'CURRENT ATC', value: currentAtc || 'NONE', action: () => navigate('LOGON') };
     } else if (page === 'OCEANIC') {
-      left[0] = editLine('OCA STATION', 'oca.station', ocaStation, '[EGGX/LPPO]');
+      left[0] = editLine('OCA STATION', 'oca.station', ocaStation, '[IZOC]');
       right[0] = editLine('ATC FLT NBR', 'init.flight_no', init.flight_no);
-      left[1] = editLine('ENTRY POINT', 'oca.entry', ocaEntry, '[MALOT]');
+      left[1] = editLine('ENTRY POINT', 'oca.entry', ocaEntry, '[SEPHRR]');
       right[1] = editLine('ENTRY ETA', 'oca.eta', ocaEta, '[HHMM]');
       left[2] = editLine('REQ FL', 'oca.level', ocaLevel, '[FL360]');
       right[2] = editLine('REQ MACH', 'oca.mach', ocaMach, '[M0.82]');
-      left[3] = editLine('TRACK / ROUTE', 'oca.route', ocaRoute, '[TRACK C]');
-      right[3] = editLine('MAX FL', 'oca.max', ocaMaxLevel, '[FL380]');
+      left[3] = editLine('TRACK / ROUTE', 'oca.route', ocaRoute, '[NAT TRACK E]');
+      right[3] = editLine('TMI', 'oca.tmi', ocaTmi, '[332]');
+      left[4] = { label: 'SLOP OFFSET', value: SLOP_OPTIONS[ocaSlopIndex], action: () => setOcaSlopIndex(i => (i + 1) % SLOP_OPTIONS.length) };
+      right[4] = editLine('SELCAL', 'logon.selcal', selcalCode, '[AB-CD]');
     } else if (page === 'INIT') {
       left[0] = editLine('ORIG/DEST', 'route', init.dep || init.dest ? init.dep + '/' + init.dest : '', '[    /    ]');
       right[0] = editLine('ATC CALLSIGN', 'init.flight_no', init.flight_no);
@@ -649,7 +693,13 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
   const currentPageText = messagePages[Math.min(messagePage, messagePages.length - 1)] ?? '';
 
   return <section className={styles.root} aria-label="CPDLC datalink">
-    <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>DATALINK COMMUNICATIONS</span><h2>DCDU <span>{data?.station || 'NOT CONNECTED'}{currentAtc ? ` · ATC: ${currentAtc}` : ''}</span></h2></div><button ref={trigger} type="button" className={styles.openButton} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(value => !value)}>MCDU {open ? '−' : '+'}</button></div>
+    <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>DATALINK COMMUNICATIONS</span><h2>DCDU <span>{data?.station || 'NOT CONNECTED'}{currentAtc ? ` · ATC: ${currentAtc}` : ''}{selcalCode ? ` · SELCAL ${selcalCode}` : ''}</span></h2></div><button ref={trigger} type="button" className={styles.openButton} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(value => !value)}>MCDU {open ? '−' : '+'}</button></div>
+    {selcalAlert && (
+      <div className={styles.selcalBanner} role="alert">
+        <span>SELCAL {selcalAlert.code} FROM {selcalAlert.from} — CHECK HF 136.750</span>
+        <button type="button" onClick={() => setSelcalAlert(null)}>ACK</button>
+      </div>
+    )}
     {alarm.blocked && <button className={styles.audioWarning} type="button" onClick={() => void alarm.enable()}>ENABLE MESSAGE SOUND — {unread.length} UNACKNOWLEDGED</button>}
     <div className={styles.dcdu}>
       <div className={styles.hardwareColumn}>
