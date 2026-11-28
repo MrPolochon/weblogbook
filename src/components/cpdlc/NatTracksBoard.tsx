@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, GripVertical, Loader2, Plane, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowRight, GripVertical, Loader2, Plane, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { StripData } from '@/components/FlightStrip';
+import type { OnlineSession } from '@/components/FlightStripBoardWrapper';
 
 export type NatCourse = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
 
@@ -12,6 +13,7 @@ export interface NatTrackDef {
   id: string;
   name: string;
   course: NatCourse;
+  oca: 'BARTHELEMY' | 'SKOPELOS';
   p1: string;
   p2: string;
   p3?: string; // Absent sur NAT TRACK G (point unique fusionné 30N01E)
@@ -19,18 +21,18 @@ export interface NatTrackDef {
 }
 
 export const NAT_TRACKS: NatTrackDef[] = [
-  { id: 'A', name: 'NAT TRACK A', course: 'NORTH', p1: 'ENDER', p2: '32N13W', p3: '35N12W', p4: 'TUDEP' },
-  { id: 'B', name: 'NAT TRACK B', course: 'SOUTH', p1: 'REDNR', p2: '35N10W', p3: '32N11W', p4: 'ENDER' },
-  { id: 'C', name: 'NAT TRACK C', course: 'NORTH', p1: 'KENED', p2: '31N09W', p3: '35N07W', p4: 'JOOPY' },
-  { id: 'D', name: 'NAT TRACK D', course: 'NORTH', p1: 'KENED', p2: '31N07W', p3: '35N05W', p4: 'ALLRY' },
-  { id: 'E', name: 'NAT TRACK E', course: 'SOUTH', p1: 'STRAX', p2: '35N03W', p3: '31N05W', p4: 'KENED' },
-  { id: 'F', name: 'NAT TRACK F', course: 'EAST',  p1: 'SETHR', p2: '30N02W', p3: '35N02E', p4: 'TALIS' },
-  { id: 'G', name: 'NAT TRACK G', course: 'WEST',  p1: 'CAMEL', p2: '30N01E',               p4: 'SETHR' },
-  { id: 'H', name: 'NAT TRACK H', course: 'EAST',  p1: 'SETHR', p2: '20N00W', p3: '29N03E', p4: 'CYRIL' },
-  { id: 'I', name: 'NAT TRACK I', course: 'WEST',  p1: 'CYRIL', p2: '27N05E', p3: '25N02E', p4: 'ATPEV' },
-  { id: 'J', name: 'NAT TRACK J', course: 'EAST',  p1: 'ATPEV', p2: '24N02E', p3: '25N05E', p4: '26N10E' },
-  { id: 'K', name: 'NAT TRACK K', course: 'WEST',  p1: '25N10E', p2: '24N05E', p3: '23N02E', p4: 'ATPEV' },
-  { id: 'L', name: 'NAT TRACK L', course: 'EAST',  p1: 'JAMSI', p2: '22N02E', p3: '23N05E', p4: '24N10E' },
+  { id: 'A', name: 'NAT TRACK A', course: 'NORTH', oca: 'BARTHELEMY', p1: 'ENDER', p2: '32N13W', p3: '35N12W', p4: 'TUDEP' },
+  { id: 'B', name: 'NAT TRACK B', course: 'SOUTH', oca: 'BARTHELEMY', p1: 'REDNR', p2: '35N10W', p3: '32N11W', p4: 'ENDER' },
+  { id: 'C', name: 'NAT TRACK C', course: 'NORTH', oca: 'BARTHELEMY', p1: 'KENED', p2: '31N09W', p3: '35N07W', p4: 'JOOPY' },
+  { id: 'D', name: 'NAT TRACK D', course: 'NORTH', oca: 'BARTHELEMY', p1: 'KENED', p2: '31N07W', p3: '35N05W', p4: 'ALLRY' },
+  { id: 'E', name: 'NAT TRACK E', course: 'SOUTH', oca: 'BARTHELEMY', p1: 'STRAX', p2: '35N03W', p3: '31N05W', p4: 'KENED' },
+  { id: 'F', name: 'NAT TRACK F', course: 'EAST',  oca: 'BARTHELEMY', p1: 'SETHR', p2: '30N02W', p3: '35N02E', p4: 'TALIS' },
+  { id: 'G', name: 'NAT TRACK G', course: 'WEST',  oca: 'BARTHELEMY', p1: 'CAMEL', p2: '30N01E',               p4: 'SETHR' },
+  { id: 'H', name: 'NAT TRACK H', course: 'EAST',  oca: 'SKOPELOS',   p1: 'SETHR', p2: '20N00W', p3: '29N03E', p4: 'CYRIL' },
+  { id: 'I', name: 'NAT TRACK I', course: 'WEST',  oca: 'SKOPELOS',   p1: 'CYRIL', p2: '27N05E', p3: '25N02E', p4: 'ATPEV' },
+  { id: 'J', name: 'NAT TRACK J', course: 'EAST',  oca: 'SKOPELOS',   p1: 'ATPEV', p2: '24N02E', p3: '25N05E', p4: '26N10E' },
+  { id: 'K', name: 'NAT TRACK K', course: 'WEST',  oca: 'SKOPELOS',   p1: '25N10E', p2: '24N05E', p3: '23N02E', p4: 'ATPEV' },
+  { id: 'L', name: 'NAT TRACK L', course: 'EAST',  oca: 'SKOPELOS',   p1: 'JAMSI', p2: '22N02E', p3: '23N05E', p4: '24N10E' },
 ];
 
 type SlotKey = 'COURSE' | 'P1' | 'P2' | 'P3' | 'P4';
@@ -41,6 +43,42 @@ interface FlightPlacement {
   fl?: string;
   selcal?: string;
 }
+
+interface SectorSlice {
+  tracks: string[];
+  sectorName: string;
+}
+
+// Découpage géographique Barthelemy OCA (A–G) & Skopelos OCA (H–L) selon le nombre d'Oceanic actifs
+const SECTOR_SPLITS: Record<number, SectorSlice[]> = {
+  1: [
+    { tracks: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'], sectorName: 'ALL OCA' },
+  ],
+  2: [
+    { tracks: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], sectorName: 'BARTHELEMY' },
+    { tracks: ['H', 'I', 'J', 'K', 'L'], sectorName: 'SKOPELOS' },
+  ],
+  3: [
+    { tracks: ['A', 'B', 'C', 'D'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['E', 'F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I', 'J', 'K', 'L'], sectorName: 'SKOPELOS' },
+  ],
+  4: [
+    { tracks: ['A', 'B', 'C', 'D'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['E', 'F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I'], sectorName: 'SKOPELOS W' },
+    { tracks: ['J', 'K', 'L'], sectorName: 'SKOPELOS E' },
+  ],
+  5: [
+    { tracks: ['A', 'B'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['C', 'D', 'E'], sectorName: 'BARTHELEMY C' },
+    { tracks: ['F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I'], sectorName: 'SKOPELOS W' },
+    { tracks: ['J', 'K', 'L'], sectorName: 'SKOPELOS E' },
+  ],
+};
+
+const STORAGE_KEY = 'izoc_nat_placements_v1';
 
 const COURSE_THEME: Record<NatCourse, { rowBg: string; border: string; badge: string; text: string; stripAccent: string }> = {
   NORTH: {
@@ -113,12 +151,21 @@ function extractSelcalFromStrip(strip?: StripData): string | undefined {
 export interface NatTracksBoardProps {
   strips?: StripData[];
   activeFlights?: { callsign: string; route?: string | null; fl?: string | null; selcal?: string | null }[];
+  atcPosition?: string;
+  onlineSessions?: OnlineSession[];
   onRefresh?: () => void;
 }
 
-export default function NatTracksBoard({ strips = [], activeFlights = [], onRefresh }: NatTracksBoardProps) {
+export default function NatTracksBoard({
+  strips = [],
+  activeFlights = [],
+  atcPosition,
+  onlineSessions = [],
+  onRefresh,
+}: NatTracksBoardProps) {
   const router = useRouter();
   const [placements, setPlacements] = useState<Record<string, FlightPlacement>>({});
+  const [hydrated, setHydrated] = useState(false);
   const [cpdlcSelcalMap, setCpdlcSelcalMap] = useState<Record<string, string>>({});
   const [cpdlcFlMap, setCpdlcFlMap] = useState<Record<string, string>>({});
   const [draggedCallsign, setDraggedCallsign] = useState<string | null>(null);
@@ -127,12 +174,92 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
   const [pickerTarget, setPickerTarget] = useState<{ trackId: string; slot: SlotKey; label: string } | null>(null);
   const [manualCallsign, setManualCallsign] = useState('');
   const [editingStrip, setEditingStrip] = useState<{ callsign: string; selcal: string; fl: string } | null>(null);
+  const [onlyMyTracks, setOnlyMyTracks] = useState(false);
+  const lastDragAtRef = useRef(0);
   const [tmi, setTmi] = useState(() => {
     const now = new Date();
     const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 0));
     const day = Math.floor((now.getTime() - start.getTime()) / 86_400_000);
     return String(day).padStart(3, '0');
   });
+
+  // Calcul du découpage dynamique selon les positions Oceanic 1..5 en service sur IZOC
+  const sectorization = useMemo(() => {
+    const activePosSet = new Set<string>();
+    for (const s of onlineSessions) {
+      if (s.aeroport.trim().toUpperCase().startsWith('IZOC') && s.position) {
+        activePosSet.add(s.position.trim());
+      }
+    }
+    if (atcPosition && atcPosition.trim()) {
+      activePosSet.add(atcPosition.trim());
+    }
+
+    const orderedPositions = Array.from(activePosSet).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    );
+    const count = Math.min(Math.max(orderedPositions.length, 1), 5);
+    const slices = SECTOR_SPLITS[count] ?? SECTOR_SPLITS[1];
+
+    const byTrack: Record<string, { position: string; sectorName: string; isMine: boolean }> = {};
+    slices.forEach((slice, idx) => {
+      const assignedPos = orderedPositions[idx] || `Oceanic ${idx + 1}`;
+      const isMine =
+        Boolean(atcPosition) &&
+        assignedPos.toLowerCase() === atcPosition!.trim().toLowerCase();
+      for (const trackId of slice.tracks) {
+        byTrack[trackId] = {
+          position: assignedPos,
+          sectorName: slice.sectorName,
+          isMine,
+        };
+      }
+    });
+
+    const mySliceIdx = orderedPositions.findIndex(
+      p => atcPosition && p.toLowerCase() === atcPosition.trim().toLowerCase(),
+    );
+    const mySlice = mySliceIdx >= 0 ? slices[mySliceIdx] : slices[0];
+
+    return {
+      activePositions: orderedPositions,
+      count,
+      byTrack,
+      myTracksLabel:
+        mySlice && mySlice.tracks.length > 0
+          ? `${mySlice.tracks[0]}–${mySlice.tracks[mySlice.tracks.length - 1]}`
+          : 'A–L',
+      mySectorName: mySlice?.sectorName ?? 'ALL OCA',
+    };
+  }, [onlineSessions, atcPosition]);
+
+  const displayedTracks = useMemo(() => {
+    if (!onlyMyTracks || sectorization.count <= 1) return NAT_TRACKS;
+    return NAT_TRACKS.filter(t => sectorization.byTrack[t.id]?.isMine);
+  }, [onlyMyTracks, sectorization]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') setPlacements(parsed);
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(placements));
+    } catch {
+      /* ignore */
+    }
+  }, [placements, hydrated]);
 
   const fetchCpdlcMeta = useCallback(async () => {
     try {
@@ -293,6 +420,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
 
   function handleDragStart(e: React.DragEvent, callsign: string) {
     const clean = callsign.toUpperCase().trim();
+    lastDragAtRef.current = Date.now();
     setDraggedCallsign(clean);
     e.dataTransfer.setData('text/plain', clean);
     e.dataTransfer.setData('application/x-nat-flight', clean);
@@ -355,10 +483,14 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
               draggable
               onDragStart={e => handleDragStart(e, cs)}
               onDragEnd={() => {
+                lastDragAtRef.current = Date.now();
                 setDraggedCallsign(null);
                 setDragOverCell(null);
               }}
-              onClick={() => setEditingStrip({ callsign: cs, selcal, fl })}
+              onClick={() => {
+                if (Date.now() - lastDragAtRef.current < 250) return;
+                setEditingStrip({ callsign: cs, selcal, fl });
+              }}
               title="Glisser pour déplacer (ou vers la poubelle rouge pour autosurveillance) · Cliquer pour éditer SELCAL / Altitude"
               className={[
                 'group/strip flex w-full cursor-grab items-center justify-between gap-1.5 rounded-md border border-slate-700/90 border-l-[3px] bg-slate-950/95 px-1.5 py-1 font-mono text-[11px] shadow-sm transition hover:border-cyan-400/70 hover:bg-slate-900 active:cursor-grabbing',
@@ -438,9 +570,20 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
     <div className="flex h-full min-h-0 w-full flex-col gap-2">
       <div className="flex flex-1 min-h-0 w-full flex-col overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2 shrink-0">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-cyan-200">
               <Plane size={13} /> IZOC OCEANIC · NAT TRACKS
+            </span>
+            <span
+              title={'Découpage automatique : ' + sectorization.count + ' contrôleur(s) océanique(s) en ligne'}
+              className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-950/70 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-200"
+            >
+              <Users size={12} className="text-emerald-400" />
+              <span>{atcPosition || 'Oceanic 1'}</span>
+              <span className="text-emerald-400">· TRACKS {sectorization.myTracksLabel}</span>
+              <span className="hidden text-[10px] font-normal text-emerald-300/80 xl:inline">
+                ({sectorization.mySectorName})
+              </span>
             </span>
             <label className="flex items-center gap-1.5 font-mono text-xs text-slate-300">
               <span>TMI</span>
@@ -452,12 +595,23 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
                 className="w-12 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-300 focus:border-cyan-400 focus:outline-none"
               />
             </label>
-            <span className="hidden font-mono text-[11px] text-slate-400 md:inline">
-              HF GUARD 136.750 MHz · GLISSER UN STRIP SUR UN POINT
-            </span>
           </div>
 
           <div className="flex items-center gap-1.5 text-[11px]">
+            {sectorization.count > 1 && (
+              <button
+                type="button"
+                onClick={() => setOnlyMyTracks(v => !v)}
+                className={[
+                  'rounded border px-2 py-0.5 font-mono text-[10px] font-bold transition',
+                  onlyMyTracks
+                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                    : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700',
+                ].join(' ')}
+              >
+                {onlyMyTracks ? 'MES TRACKS (' + sectorization.myTracksLabel + ')' : 'TOUTES (12)'}
+              </button>
+            )}
             <span className="rounded border border-sky-500/40 bg-sky-950/70 px-1.5 py-0.5 font-mono text-sky-200">NORTH</span>
             <span className="rounded border border-fuchsia-500/40 bg-fuchsia-950/70 px-1.5 py-0.5 font-mono text-fuchsia-200">SOUTH</span>
             <span className="rounded border border-amber-500/40 bg-amber-950/70 px-1.5 py-0.5 font-mono text-amber-200">EAST</span>
@@ -476,11 +630,11 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table className="w-full min-w-[740px] border-collapse font-mono text-xs">
+          <table className="w-full min-w-[780px] border-collapse font-mono text-xs">
             <thead className="sticky top-0 z-10 bg-slate-900 text-[11px] tracking-wider text-slate-300 shadow-sm">
               <tr>
-                <th className="w-[14%] border border-slate-700/80 px-2 py-2 text-left font-bold">TRACK NAMES</th>
-                <th className="w-[14%] border border-slate-700/80 px-2 py-2 text-center font-bold">TRACK COURSE</th>
+                <th className="w-[15%] border border-slate-700/80 px-2 py-2 text-left font-bold">TRACK NAMES</th>
+                <th className="w-[13%] border border-slate-700/80 px-2 py-2 text-center font-bold">TRACK COURSE</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P1</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P2</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P3</th>
@@ -488,8 +642,11 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
               </tr>
             </thead>
             <tbody>
-              {NAT_TRACKS.map(track => {
+              {displayedTracks.map(track => {
                 const theme = COURSE_THEME[track.course];
+                const owner = sectorization.byTrack[track.id];
+                const isMine = owner?.isMine ?? true;
+
                 const makeCellProps = (slot: SlotKey) => {
                   const key = track.id + ':' + slot;
                   const isOver = dragOverCell === key;
@@ -513,9 +670,29 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
                 };
 
                 return (
-                  <tr key={track.id} className={theme.rowBg}>
+                  <tr
+                    key={track.id}
+                    className={[
+                      theme.rowBg,
+                      !isMine && sectorization.count > 1 ? 'opacity-55 hover:opacity-95 transition-opacity' : '',
+                    ].join(' ')}
+                  >
                     <td className={['border', theme.border, 'px-2.5 py-2 align-middle font-bold tracking-wide text-white'].join(' ')}>
-                      {track.name}
+                      <div>{track.name}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span
+                          className={
+                            isMine
+                              ? 'rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.2 text-[9px] font-black uppercase text-emerald-200'
+                              : 'rounded border border-slate-600/70 bg-slate-900/90 px-1.5 py-0.2 text-[9px] font-bold uppercase text-slate-300'
+                          }
+                        >
+                          {owner?.position || 'Oceanic 1'}
+                        </span>
+                        <span className="text-[9px] font-normal text-slate-300/75">
+                          {owner?.sectorName || track.oca}
+                        </span>
+                      </div>
                     </td>
 
                     <td {...makeCellProps('COURSE')}>
@@ -604,6 +781,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [], onRefr
                     draggable
                     onDragStart={e => handleDragStart(e, cs)}
                     onDragEnd={() => {
+                      lastDragAtRef.current = Date.now();
                       setDraggedCallsign(null);
                       setDragOverCell(null);
                     }}
