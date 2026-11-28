@@ -389,7 +389,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
                     onDragLeave: () => {
                       if (dragOverCell === key) setDragOverCell(null);
                     },
-                    onDrop: (e: React.DropEvent) => handleDropOnCell(e, track.id, slot),
+                    onDrop: (e: React.DragEvent) => handleDropOnCell(e, track.id, slot),
                     className: [
                       'border',
                       theme.border,
