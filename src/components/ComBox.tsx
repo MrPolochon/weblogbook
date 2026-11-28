@@ -8,7 +8,7 @@ import FrequencyKnob from '@/components/FrequencyKnob';
 import DesktopUpdateStatus from '@/components/DesktopUpdateStatus';
 import { radioDesktop } from '@/lib/radio-desktop';
 import { ConnectionState } from '@/lib/cloudflare/client';
-import { ArrowLeftRight, ChevronDown, Mic, MicOff, Radio, X } from 'lucide-react';
+import { ArrowLeftRight, BellRing, ChevronDown, Mic, MicOff, Radio, X } from 'lucide-react';
 import { useVhfRadio } from '@/hooks/useVhfRadio';
 import { isValidVhfFrequency, stepFrequency } from '@/lib/vhf-frequencies';
 import { isRadioTypingTarget, RadioMicMode } from '@/lib/radio-transmission';
@@ -250,6 +250,12 @@ export default function ComBox({ participantName, station, placement = 'floating
             <span className="ml-auto text-xs text-slate-400">VHF · {station?.position === 'RAMP' ? 'RAMP' : station?.position === 'AFIS' ? 'AFIS' : 'ATC'}</span>
             <button type="button" aria-label={toolbar ? 'Fermer la COM box' : 'Réduire la COM box'} aria-expanded={true} onClick={() => closePanel(toolbar)} className="rounded-lg p-2 hover:bg-slate-800">{toolbar ? <X size={18} /> : <ChevronDown size={18} />}</button>
           </header>
+          {radio.selcalAlert && (
+            <div role="alert" className="mb-3 flex animate-pulse items-center justify-between gap-2 rounded-xl border border-amber-400 bg-amber-500/20 px-3 py-2 text-xs font-extrabold tracking-wider text-amber-200">
+              <span className="flex items-center gap-1.5"><BellRing size={14} className="text-amber-300" /> SELCAL {radio.selcalAlert} · HF 136.750</span>
+              <button type="button" onClick={radio.dismissSelcal} className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 hover:bg-amber-300">ACK</button>
+            </div>
+          )}
           <div className={`mb-3 rounded-xl border p-3 ${radio.transmitting ? 'border-red-500 bg-red-950/60' : 'border-emerald-900 bg-emerald-950/30'}`}>
             <div className="flex justify-between text-xs"><span>COM 1 · ACTIVE</span><span role="status">{status}</span></div>
             <div className={`my-1 font-mono tracking-wider ${toolbar ? 'text-3xl' : 'text-4xl'}`}>{radio.powered ? radio.frequency : '---.---'}</div>
@@ -334,14 +340,14 @@ export default function ComBox({ participantName, station, placement = 'floating
 
   if (toolbar) {
     const attention = radio.error || radio.audioBlocked;
-    const compactStatus = radio.transmitting ? 'ÉMISSION' : attention ? 'À VÉRIFIER' : connected ? receiveOnly ? 'OBS' : 'ÉCOUTE' : busy ? 'CONNEXION' : 'ÉTEINTE';
+    const compactStatus = radio.transmitting ? 'ÉMISSION' : radio.selcalAlert ? `SELCAL ${radio.selcalAlert}` : attention ? 'À VÉRIFIER' : connected ? receiveOnly ? 'OBS' : 'ÉCOUTE' : busy ? 'CONNEXION' : 'ÉTEINTE';
     return (
       <div ref={toolbarRef} className="flex shrink-0 items-center gap-1" aria-label={`Radio ${station?.position ?? 'ATC'}`}>
         <button ref={triggerRef} type="button" onClick={() => expanded ? closePanel() : setExpanded(true)}
           aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
           aria-label={`COM ${radio.powered ? radio.frequency : ''} · ${compactStatus}`}
           title={`Radio COM · ${compactStatus}${radio.error ? ` · ${radio.error}` : radio.audioBlocked ? ' · Activer l’écoute audio' : ''}`}
-          className={`flex min-h-9 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 ${radio.transmitting ? 'border-red-400 bg-red-950 text-red-100' : attention ? isDark ? 'border-amber-600 bg-amber-950 text-amber-200' : 'border-amber-400 bg-amber-50 text-amber-900' : expanded ? isDark ? 'border-sky-500 bg-sky-950 text-sky-100' : 'border-sky-500 bg-sky-50 text-sky-900' : isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}>
+          className={`flex min-h-9 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 ${radio.transmitting ? 'border-red-400 bg-red-950 text-red-100' : radio.selcalAlert ? 'animate-pulse border-amber-400 bg-amber-950 text-amber-200' : attention ? isDark ? 'border-amber-600 bg-amber-950 text-amber-200' : 'border-amber-400 bg-amber-50 text-amber-900' : expanded ? isDark ? 'border-sky-500 bg-sky-950 text-sky-100' : 'border-sky-500 bg-sky-50 text-sky-900' : isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}>
           <Radio size={16} aria-hidden />
           <span className="flex flex-col items-start leading-tight">
             <span className="font-mono font-bold">{radio.powered ? radio.frequency : 'COM'}</span>
@@ -360,10 +366,10 @@ export default function ComBox({ participantName, station, placement = 'floating
   return (
     <aside aria-label="COM box radio" className={placement === 'inline' ? 'w-full min-w-0 text-slate-100' : 'fixed bottom-3 left-3 z-[60] max-w-[calc(100vw-1.5rem)] text-slate-100'}>
       {expanded ? panel : (
-        <div className={`flex items-center gap-2 rounded-xl border p-2 shadow-xl ${radio.transmitting ? 'border-red-400 bg-red-950' : 'border-slate-600 bg-slate-950'}`}>
+        <div className={`flex items-center gap-2 rounded-xl border p-2 shadow-xl ${radio.transmitting ? 'border-red-400 bg-red-950' : radio.selcalAlert ? 'animate-pulse border-amber-400 bg-amber-950' : 'border-slate-600 bg-slate-950'}`}>
           <button type="button" onClick={() => setExpanded(true)} aria-expanded={false} aria-controls={id} className="flex min-h-10 items-center gap-3 px-2 text-sm">
             <Radio size={18} aria-hidden /><span className="font-mono font-bold">COM {connected ? radio.frequency : ''}</span>
-            <span className={radio.transmitting ? 'text-red-200' : 'text-emerald-300'}>{status}</span>
+            <span className={radio.transmitting ? 'text-red-200' : radio.selcalAlert ? 'font-extrabold text-amber-300' : 'text-emerald-300'}>{radio.selcalAlert ? `SELCAL ${radio.selcalAlert}` : status}</span>
           </button>
           {radio.transmitting && <button type="button" onClick={() => void radio.setMicMode('muted')} className={button} aria-label="Couper immédiatement le microphone radio"><MicOff size={18} /></button>}
         </div>
