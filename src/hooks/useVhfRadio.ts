@@ -115,6 +115,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [participants, setParticipants] = useState<{ id: string; name: string; speaking: boolean }[]>([]);
   const [volume, setVolumeState] = useState(0.8);
+  const [selcalAlert, setSelcalAlert] = useState<string | null>(null);
   const gate = useRef<RadioTransmission | null>(null);
   if (!gate.current) gate.current = new RadioTransmission(enabled => {
     const mic = micRef.current;
@@ -122,6 +123,17 @@ export function useVhfRadio(participantName: string, observer = false) {
     soundRef.current?.setTransmit(enabled);
     setTransmitting(enabled);
   });
+
+  useEffect(() => {
+    const onSelcal = (event: Event) => {
+      const code = (event as CustomEvent<{ code?: string }>).detail?.code;
+      if (code) setSelcalAlert(code);
+    };
+    window.addEventListener('cpdlc:selcal', onSelcal);
+    return () => window.removeEventListener('cpdlc:selcal', onSelcal);
+  }, []);
+
+  const dismissSelcal = useCallback(() => setSelcalAlert(null), []);
 
   const cleanup = useCallback(() => {
     generation.current++;
@@ -153,6 +165,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const disconnect = useCallback(() => {
     poweredRef.current = false;
     setPowered(false);
+    setSelcalAlert(null);
     if (retryTimer.current) clearTimeout(retryTimer.current);
     retryTimer.current = null;
     cleanup();
@@ -400,6 +413,6 @@ export function useVhfRadio(participantName: string, observer = false) {
 
   return { powered, effects, setEffects, receiveOnly, connection, frequency, mode, transmitting, preparingMic, micReady, error, audioBlocked,
     participants, volume, setVolume, connect, disconnect, setMicMode, resumeAudio,
-    press, release, releaseAll,
+    press, release, releaseAll, selcalAlert, dismissSelcal,
   };
 }
