@@ -2,7 +2,6 @@
 
 import { atcStationLabel } from '@/lib/atc-positions';
 
-
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { RADAR_ENABLED } from '@/lib/radar-status';
@@ -17,8 +16,6 @@ import {
   DEFAULT_VORS,
   DEFAULT_WAYPOINTS,
   AIRPORT_NAMES,
-  type FIRZone,
-  type Island,
   type Point,
 } from '@/lib/cartography-data';
 import {
@@ -87,7 +84,184 @@ interface RenderFlight extends MapFlight {
   finished: boolean;
 }
 
-const POSITION_PRIORITY = ['Center', 'APP', 'DEP', 'Tower', 'Ground', 'Delivery', 'Clairance'] as const;
+type NatCourse = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
+
+interface MapNatTrack {
+  id: string;
+  course: NatCourse;
+  points: { code: string; x: number; y: number }[];
+}
+
+const NAT_COURSE_COLOR: Record<NatCourse, string> = {
+  NORTH: '#38bdf8',
+  SOUTH: '#e879f9',
+  EAST: '#fbbf24',
+  WEST: '#34d399',
+};
+
+// Coordonnées en % (0..100) alignées sur DEFAULT_WAYPOINTS & la carte enroute PTFS
+const MAP_NAT_TRACKS: MapNatTrack[] = [
+  {
+    id: 'A',
+    course: 'NORTH',
+    points: [
+      { code: 'ENDER', x: 35.7, y: 47.9 },
+      { code: '32N13W', x: 37.2, y: 42.3 },
+      { code: '35N12W', x: 38.7, y: 36.7 },
+      { code: 'TUDEP', x: 40.2, y: 31.0 },
+    ],
+  },
+  {
+    id: 'B',
+    course: 'SOUTH',
+    points: [
+      { code: 'REDNR', x: 42.8, y: 34.4 },
+      { code: '35N10W', x: 40.4, y: 38.9 },
+      { code: '32N11W', x: 38.1, y: 43.4 },
+      { code: 'ENDER', x: 35.7, y: 47.9 },
+    ],
+  },
+  {
+    id: 'C',
+    course: 'NORTH',
+    points: [
+      { code: 'KENED', x: 42.3, y: 51.3 },
+      { code: '31N09W', x: 44.9, y: 45.4 },
+      { code: '35N07W', x: 47.5, y: 39.4 },
+      { code: 'JOOPY', x: 50.1, y: 33.5 },
+    ],
+  },
+  {
+    id: 'D',
+    course: 'NORTH',
+    points: [
+      { code: 'KENED', x: 42.3, y: 51.3 },
+      { code: '31N07W', x: 47.2, y: 44.4 },
+      { code: '35N05W', x: 52.0, y: 37.5 },
+      { code: 'ALLRY', x: 56.9, y: 30.6 },
+    ],
+  },
+  {
+    id: 'E',
+    course: 'SOUTH',
+    points: [
+      { code: 'STRAX', x: 61.2, y: 30.8 },
+      { code: '35N03W', x: 54.9, y: 37.6 },
+      { code: '31N05W', x: 48.6, y: 44.5 },
+      { code: 'KENED', x: 42.3, y: 51.3 },
+    ],
+  },
+  {
+    id: 'F',
+    course: 'EAST',
+    points: [
+      { code: 'SETHR', x: 53.7, y: 55.4 },
+      { code: '30N02W', x: 58.5, y: 49.0 },
+      { code: '35N02E', x: 64.9, y: 42.5 },
+      { code: 'TALIS', x: 71.3, y: 36.0 },
+    ],
+  },
+  {
+    id: 'G',
+    course: 'WEST',
+    points: [
+      { code: 'CAMEL', x: 67.9, y: 41.5 },
+      { code: '30N01E', x: 60.8, y: 48.5 },
+      { code: 'SETHR', x: 53.7, y: 55.4 },
+    ],
+  },
+  {
+    id: 'H',
+    course: 'EAST',
+    points: [
+      { code: 'SETHR', x: 53.7, y: 55.4 },
+      { code: '20N00W', x: 59.8, y: 52.9 },
+      { code: '29N03E', x: 65.9, y: 50.4 },
+      { code: 'CYRIL', x: 72.0, y: 47.9 },
+    ],
+  },
+  {
+    id: 'I',
+    course: 'WEST',
+    points: [
+      { code: 'CYRIL', x: 72.0, y: 47.9 },
+      { code: '27N05E', x: 66.5, y: 53.2 },
+      { code: '25N02E', x: 60.9, y: 58.6 },
+      { code: 'ATPEV', x: 55.4, y: 63.9 },
+    ],
+  },
+  {
+    id: 'J',
+    course: 'EAST',
+    points: [
+      { code: 'ATPEV', x: 55.4, y: 63.9 },
+      { code: '24N02E', x: 61.5, y: 61.4 },
+      { code: '25N05E', x: 67.6, y: 58.9 },
+      { code: '26N10E', x: 73.7, y: 56.4 },
+    ],
+  },
+  {
+    id: 'K',
+    course: 'WEST',
+    points: [
+      { code: '25N10E', x: 73.7, y: 59.8 },
+      { code: '24N05E', x: 67.6, y: 61.2 },
+      { code: '23N02E', x: 61.5, y: 62.5 },
+      { code: 'ATPEV', x: 55.4, y: 63.9 },
+    ],
+  },
+  {
+    id: 'L',
+    course: 'EAST',
+    points: [
+      { code: 'JAMSI', x: 57.9, y: 69.7 },
+      { code: '22N02E', x: 63.1, y: 67.6 },
+      { code: '23N05E', x: 68.3, y: 65.5 },
+      { code: '24N10E', x: 73.5, y: 63.4 },
+    ],
+  },
+];
+
+const NAT_SECTOR_SPLITS: Record<number, { tracks: string[]; sectorName: string }[]> = {
+  1: [{ tracks: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'], sectorName: 'ALL OCA' }],
+  2: [
+    { tracks: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], sectorName: 'BARTHELEMY' },
+    { tracks: ['H', 'I', 'J', 'K', 'L'], sectorName: 'SKOPELOS' },
+  ],
+  3: [
+    { tracks: ['A', 'B', 'C', 'D'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['E', 'F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I', 'J', 'K', 'L'], sectorName: 'SKOPELOS' },
+  ],
+  4: [
+    { tracks: ['A', 'B', 'C', 'D'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['E', 'F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I'], sectorName: 'SKOPELOS W' },
+    { tracks: ['J', 'K', 'L'], sectorName: 'SKOPELOS E' },
+  ],
+  5: [
+    { tracks: ['A', 'B'], sectorName: 'BARTHELEMY W' },
+    { tracks: ['C', 'D', 'E'], sectorName: 'BARTHELEMY C' },
+    { tracks: ['F', 'G'], sectorName: 'BARTHELEMY E' },
+    { tracks: ['H', 'I'], sectorName: 'SKOPELOS W' },
+    { tracks: ['J', 'K', 'L'], sectorName: 'SKOPELOS E' },
+  ],
+};
+
+const POSITION_PRIORITY = [
+  'Center',
+  'Oceanic 1',
+  'Oceanic 2',
+  'Oceanic 3',
+  'Oceanic 4',
+  'Oceanic 5',
+  'APP',
+  'DEP',
+  'Tower',
+  'Ground',
+  'Delivery',
+  'Clairance',
+] as const;
 
 const OPS_REPARATION_COLOR = '#f97316'; // orange — acheminement réparation externe (ODW)
 
@@ -199,6 +373,7 @@ export default function AtcMapClient() {
   const [showAirports, setShowAirports] = useState(true);
   const [showWaypoints, setShowWaypoints] = useState(true);
   const [showVors, setShowVors] = useState(true);
+  const [showNatTracks, setShowNatTracks] = useState(true);
   const [pfMode, setPfMode] = useState(RADAR_ENABLED);
   const [pfMapAllowed, setPfMapAllowed] = useState(false);
 
@@ -285,10 +460,36 @@ export default function AtcMapClient() {
     return { sessionsByAirport: map, centerAirports: center };
   }, [sessions]);
 
+  // Découpage dynamique des NAT Tracks selon les contrôleurs IZOC Oceanic 1..5 connectés
+  const izocSectorByTrack = useMemo(() => {
+    const izocSessions = sessions
+      .filter((s) => s.aeroport.trim().toUpperCase().startsWith('IZOC'))
+      .map((s) => s.position.trim())
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    const isIzocOnline = izocSessions.length > 0;
+    const count = Math.min(Math.max(izocSessions.length, 1), 5);
+    const slices = NAT_SECTOR_SPLITS[count] ?? NAT_SECTOR_SPLITS[1];
+    const map: Record<string, { position: string; sectorName: string; isOnline: boolean }> = {};
+
+    slices.forEach((slice, idx) => {
+      const pos = izocSessions[idx] ?? '';
+      for (const trackId of slice.tracks) {
+        map[trackId] = {
+          position: pos,
+          sectorName: slice.sectorName,
+          isOnline: isIzocOnline,
+        };
+      }
+    });
+
+    return { isOnline: isIzocOnline, byTrack: map };
+  }, [sessions]);
+
   const airportsWithATC = Array.from(sessionsByAirport.entries())
     .map(([code, sess]) => ({
       code,
-      name: AIRPORT_NAMES[code] || code,
+      name: code.toUpperCase() === 'IZOC' ? 'IZOC Oceanic' : (AIRPORT_NAMES[code] || code),
       sessions: sess.sort((a, b) =>
         POSITION_PRIORITY.indexOf(a.position as typeof POSITION_PRIORITY[number]) -
         POSITION_PRIORITY.indexOf(b.position as typeof POSITION_PRIORITY[number])
@@ -355,6 +556,39 @@ export default function AtcMapClient() {
     .filter((v): v is RenderFlight => Boolean(v))
     /** Cacher les transits OPS réparation arrivés à 100 % (filet si l’API a encore renvoyé la ligne quelques secondes). */
     .filter((f) => !(f.operationnel_reparation && f.finished));
+
+  // Détection des vols actifs qui empruntent chaque NAT Track (via route / SID / STAR)
+  const activeFlightsByNatTrack = useMemo(() => {
+    const map: Record<string, RenderFlight[]> = {};
+    for (const track of MAP_NAT_TRACKS) {
+      const tokens = new Set<string>([
+        `NAT${track.id}`,
+        `NAT-${track.id}`,
+        `TRACK${track.id}`,
+        ...track.points.map((p) => p.code.toUpperCase()),
+      ]);
+      // On privilégie les waypoints océaniques propres à la Track (p2, p3, ou couple p1+p4)
+      const specificMidpoints = track.points.slice(1, -1).map((p) => p.code.toUpperCase());
+      const entryCode = track.points[0].code.toUpperCase();
+      const exitCode = track.points[track.points.length - 1].code.toUpperCase();
+
+      const matching = renderedFlights.filter((f) => {
+        const routeStr = [f.route, f.sid, f.star].filter(Boolean).join(' ').toUpperCase();
+        if (!routeStr) return false;
+        const words = routeStr.split(/[^A-Z0-9]+/).filter(Boolean);
+        if (words.some((w) => w === `NAT${track.id}` || w === `TRACK${track.id}`)) return true;
+        if (specificMidpoints.some((mp) => words.includes(mp))) return true;
+        if (words.includes(entryCode) && words.includes(exitCode)) return true;
+        return false;
+      });
+
+      if (matching.length > 0) {
+        map[track.id] = matching;
+      }
+      void tokens;
+    }
+    return map;
+  }, [renderedFlights]);
 
   const selectedFlight = renderedFlights.find((f) => f.id === selectedFlightId) || null;
 
@@ -603,6 +837,107 @@ export default function AtcMapClient() {
                 );
               })}
 
+              {/* NAT Tracks IZOC (A–L) + trafic actif & secteur Oceanic responsable */}
+              {showNatTracks && MAP_NAT_TRACKS.map((track) => {
+                const svgPts = track.points.map((p) => ({
+                  code: p.code,
+                  x: p.x * 10.24,
+                  y: p.y * 7.87,
+                }));
+                const color = NAT_COURSE_COLOR[track.course];
+                const trackFlights = activeFlightsByNatTrack[track.id] ?? [];
+                const hasTraffic = trackFlights.length > 0;
+                const isControlled = izocSectorByTrack.isOnline;
+                const owner = izocSectorByTrack.byTrack[track.id];
+
+                // Milieu du segment central pour afficher l'étiquette NAT
+                const midIdx = Math.floor(svgPts.length / 2);
+                const pA = svgPts[Math.max(0, midIdx - 1)];
+                const pB = svgPts[midIdx];
+                const midX = (pA.x + pB.x) / 2;
+                const midY = (pA.y + pB.y) / 2;
+
+                return (
+                  <g key={`nat-track-${track.id}`} opacity={hasTraffic || isControlled ? 0.92 : 0.45}>
+                    <polyline
+                      points={svgPts.map((p) => `${p.x},${p.y}`).join(' ')}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={hasTraffic ? 2.2 : isControlled ? 1.4 : 1}
+                      strokeDasharray={hasTraffic ? undefined : '4 3'}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {/* Points océaniques intermédiaires de la Track */}
+                    {svgPts.slice(1, -1).map((pt) => (
+                      <g key={`${track.id}-${pt.code}`}>
+                        <circle cx={pt.x} cy={pt.y} r="1.8" fill={color} />
+                        <text
+                          x={pt.x + 3.5}
+                          y={pt.y - 2}
+                          fill={color}
+                          fontSize="5"
+                          fontFamily="monospace"
+                          opacity="0.85"
+                        >
+                          {pt.code}
+                        </text>
+                      </g>
+                    ))}
+                    {/* Badge NAT Track + position Oceanic active */}
+                    <g transform={`translate(${midX}, ${midY})`}>
+                      <rect
+                        x="-13"
+                        y="-5.5"
+                        width="26"
+                        height="11"
+                        rx="2.5"
+                        fill="rgba(15,23,42,0.92)"
+                        stroke={color}
+                        strokeWidth={hasTraffic ? 1.1 : 0.7}
+                      />
+                      <text
+                        x="0"
+                        y="2.5"
+                        fill={color}
+                        fontSize="6.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        textAnchor="middle"
+                      >
+                        NAT {track.id}
+                      </text>
+                      {isControlled && owner?.position && (
+                        <text
+                          x="0"
+                          y="11"
+                          fill="#cbd5e1"
+                          fontSize="4.8"
+                          fontFamily="monospace"
+                          textAnchor="middle"
+                        >
+                          {owner.position.replace('Oceanic ', 'OCN')}
+                        </text>
+                      )}
+                      {hasTraffic && (
+                        <text
+                          x="0"
+                          y="-8"
+                          fill="#ffffff"
+                          fontSize="5.5"
+                          fontFamily="monospace"
+                          fontWeight="bold"
+                          textAnchor="middle"
+                          style={{ textShadow: '0 1px 2px rgba(0,0,0,0.95)' }}
+                        >
+                          {trackFlights.map((fl) => fl.numero_vol).join(', ')}
+                        </text>
+                      )}
+                    </g>
+                  </g>
+                );
+              })}
+
               {/* Iles */}
               {DEFAULT_ISLANDS.map(island => (
                 <polygon
@@ -767,11 +1102,11 @@ export default function AtcMapClient() {
                 type="button"
                 onClick={() => setLayersOpen((o) => !o)}
                 className={`rounded-lg border p-2 backdrop-blur-sm transition-colors ${
-                  layersOpen || showOptionalFirs || !showAirports || !showWaypoints || !showVors
+                  layersOpen || showOptionalFirs || !showAirports || !showWaypoints || !showVors || !showNatTracks
                     ? 'bg-sky-600/25 border-sky-500/50 text-sky-200'
                     : 'bg-slate-900/90 border-slate-700/50 text-slate-200 hover:bg-slate-800'
                 }`}
-                title="Couches : FIR, aéroports, waypoints, VOR"
+                title="Couches : FIR, NAT Tracks, aéroports, waypoints, VOR"
                 aria-expanded={layersOpen}
               >
                 <Layers className="h-4 w-4" />
@@ -809,6 +1144,15 @@ export default function AtcMapClient() {
             {layersOpen && (
               <div className="rounded-lg bg-slate-900/95 border border-slate-600/50 p-3 text-xs text-slate-200 shadow-xl backdrop-blur-sm w-[220px] space-y-3">
                 <p className="font-semibold text-slate-100">Couches carte</p>
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span>NAT Tracks (IZOC)</span>
+                  <input
+                    type="checkbox"
+                    className="accent-sky-500"
+                    checked={showNatTracks}
+                    onChange={(e) => setShowNatTracks(e.target.checked)}
+                  />
+                </label>
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
                   <span>FIR (sans Center)</span>
                   <input
@@ -904,6 +1248,12 @@ export default function AtcMapClient() {
                   <span className="text-slate-300">Waypoint</span>
                 </div>
                 <div className="border-t border-slate-700/50 pt-2 mt-2 space-y-1.5">
+                  <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-sky-400 shrink-0" /> <span className="text-slate-300">NAT North</span></div>
+                  <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-fuchsia-400 shrink-0" /> <span className="text-slate-300">NAT South</span></div>
+                  <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-amber-400 shrink-0" /> <span className="text-slate-300">NAT East</span></div>
+                  <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-emerald-400 shrink-0" /> <span className="text-slate-300">NAT West</span></div>
+                </div>
+                <div className="border-t border-slate-700/50 pt-2 mt-2 space-y-1.5">
                   <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-dashed border-green-500 shrink-0" /> <span className="text-slate-300">Vol VFR</span></div>
                   <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-dashed border-red-500 shrink-0" /> <span className="text-slate-300">Vol IFR</span></div>
                   <div className="flex items-center gap-2"><span className="w-4 h-0 border-t-2 border-dashed border-purple-500 shrink-0" /> <span className="text-slate-300">Vol militaire</span></div>
@@ -940,8 +1290,7 @@ export default function AtcMapClient() {
               : null;
             const actualDep = selectedFlight.strip_atd ? parseAtd(selectedFlight.strip_atd, schedRef) : null;
 
-            /* Arrivée schedulée = heure départ estimée (déposée par le pilote) + durée prévue
-               → c'est l'heure à laquelle l'avion devait passer de "approche" à "arrivé" selon le planning */
+            /* Arrivée schedulée = heure départ estimée (déposée par le pilote) + durée prévue */
             const scheduledArrMs = selectedFlight.heure_depart_estimee
               ? new Date(selectedFlight.heure_depart_estimee).getTime() + selectedFlight.temps_prev_min * 60_000
               : null;
@@ -992,9 +1341,7 @@ export default function AtcMapClient() {
                         : <Plane className="h-10 w-10 text-slate-700" />}
                     </div>
                   )}
-                  {/* gradient bas */}
                   <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, rgba(26,31,46,0.95) 0%, rgba(26,31,46,0.3) 45%, transparent 100%)' }} />
-                  {/* callsign + compagnie */}
                   <div className="absolute bottom-2.5 left-3">
                     <p className="font-black text-xl text-white leading-tight tracking-wide" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.8)' }}>
                       {selectedFlight.numero_vol}
@@ -1003,7 +1350,6 @@ export default function AtcMapClient() {
                       {[selectedFlight.avion_immatriculation, selectedFlight.type_avion_nom].filter(Boolean).join(' · ') || ''}
                     </p>
                   </div>
-                  {/* bouton fermer */}
                   <button type="button" onClick={() => setSelectedFlightId(null)}
                     className="absolute top-2 right-2 h-7 w-7 flex items-center justify-center rounded-full text-slate-200 hover:text-white transition"
                     style={{ background: 'rgba(15,22,35,0.75)' }}>
@@ -1014,12 +1360,10 @@ export default function AtcMapClient() {
                 {/* ── 2. DEP · avion · ARR ── */}
                 <div className="px-4 py-3" style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
                   <div className="flex items-stretch gap-2">
-                    {/* Départ */}
                     <div className="flex-1 min-w-0">
                       <p className="text-white font-black text-[22px] leading-none tabular-nums">{selectedFlight.aeroport_depart}</p>
                       <p className="text-slate-400 text-[10px] mt-0.5 truncate">{depName}</p>
                     </div>
-                    {/* Barre progression + icone */}
                     <div className="flex flex-col items-center justify-center gap-1 px-1" style={{ minWidth: 56 }}>
                       {isHelicopterCategorie(selectedFlight.type_avion_categorie)
                         ? <RotateCw className="h-5 w-5 text-amber-400" />
@@ -1028,7 +1372,6 @@ export default function AtcMapClient() {
                         <div className="h-full rounded-full bg-amber-400 transition-all duration-500" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
-                    {/* Arrivée */}
                     <div className="flex-1 min-w-0 text-right">
                       <p className="text-white font-black text-[22px] leading-none tabular-nums">{selectedFlight.aeroport_arrivee}</p>
                       <p className="text-slate-400 text-[10px] mt-0.5 truncate">{arrName}</p>
@@ -1038,7 +1381,6 @@ export default function AtcMapClient() {
 
                 {/* ── 3. SCHEDULED / ACTUAL table ── */}
                 <div className="grid grid-cols-2" style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
-                  {/* Départ */}
                   <div className="px-4 py-2.5" style={{ borderRight: '1px solid rgba(148,163,184,0.1)' }}>
                     <p className="text-[9px] font-semibold uppercase tracking-[0.14em] mb-2" style={{ color: '#64748b' }}>Départ</p>
                     <div className="flex justify-between items-baseline mb-1">
@@ -1050,7 +1392,6 @@ export default function AtcMapClient() {
                       <span className={`text-sm font-bold font-mono tabular-nums ${actualDep ? 'text-emerald-400' : 'text-slate-600'}`}>{actualDep || '—'}</span>
                     </div>
                   </div>
-                  {/* Arrivée */}
                   <div className="px-4 py-2.5">
                     <p className="text-[9px] font-semibold uppercase tracking-[0.14em] mb-2" style={{ color: '#64748b' }}>Arrivée</p>
                     <div className="flex justify-between items-baseline mb-1">
@@ -1068,7 +1409,6 @@ export default function AtcMapClient() {
 
                 {/* ── 4. Progression bar + badges + pilote ── */}
                 <div className="px-4 py-2.5 space-y-2">
-                  {/* Barre de progression avec labels */}
                   <div className="flex items-center gap-2 text-[10px]">
                     <span className="text-slate-500 tabular-nums">{pct}%</span>
                     <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(148,163,184,0.12)' }}>
@@ -1076,7 +1416,6 @@ export default function AtcMapClient() {
                     </div>
                     <span className="text-slate-500">{selectedFlight.temps_prev_min} min</span>
                   </div>
-                  {/* Badges type + phase */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide" style={{ backgroundColor: typeBg, color: typeColor }}>
                       {mapFlightLabel(selectedFlight)}
@@ -1085,7 +1424,6 @@ export default function AtcMapClient() {
                       {PHASE_LABELS_FR[selectedFlight.flight_phase]}
                     </span>
                   </div>
-                  {/* Pilote + Discord */}
                   <div className="flex flex-col gap-0.5">
                     <div className="flex justify-between">
                       <span style={{ color: '#64748b' }}>Pilote</span>
@@ -1138,6 +1476,7 @@ export default function AtcMapClient() {
                       <div className="flex items-center gap-1.5">
                         <span className={`w-1.5 h-1.5 rounded-full ${
                           s.position === 'Center' ? 'bg-orange-400' :
+                          s.position.startsWith('Oceanic') ? 'bg-cyan-400' :
                           s.position === 'APP' ? 'bg-blue-400' :
                           s.position === 'DEP' ? 'bg-white' :
                           s.position === 'Tower' ? 'bg-red-400' :
