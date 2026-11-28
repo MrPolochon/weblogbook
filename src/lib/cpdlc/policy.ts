@@ -121,3 +121,74 @@ export function clearanceText(raw: unknown): string {
   const departureLine = /^(EXPECT VECTORS|DIRECT\b)/.test(departure) ? departure : `${departure} DEPARTURE`;
   return `CLD TO ${destination}.\n${departureLine}.\nMNTN ${altitude.replace(/FT$/, ' FT')}.\nDPRTR ON ${frequency} SQUAWK ${squawk}${c.text ? `\n${requiredText(c.text, 'TEXT', 1000)}` : ''}`;
 }
+
+export type OceanicRequest = {
+  flight_no: string;
+  station: string;
+  entry_point: string;
+  eta: string;
+  level: string;
+  mach: string;
+  track_route: string;
+  max_level?: string;
+};
+
+export type OceanicClearance = {
+  flight_no: string;
+  track_route: string;
+  entry_point: string;
+  eta: string;
+  level: string;
+  mach: string;
+  restriction?: string;
+  text?: string;
+};
+
+export function oceanicRequestText(raw: OceanicRequest): string {
+  const flt = stationCode(requiredText(raw.flight_no, 'FLT NO', 16));
+  const station = stationCode(requiredText(raw.station, 'OCA STATION', 12));
+  if (!/^[A-Z0-9_]{4,12}$/.test(station)) throw new CpdlcError('INVALID OCA STATION');
+  const entry = stationCode(requiredText(raw.entry_point, 'ENTRY POINT', 12));
+  const eta = stationCode(requiredText(raw.eta, 'ENTRY ETA', 5)).replace(/Z$/, '');
+  if (!/^(?:[01]\d|2[0-3])[0-5]\d$/.test(eta)) throw new CpdlcError('ETA FORMAT HHMM');
+  const level = stationCode(requiredText(raw.level, 'REQ FL', 8));
+  if (!/^FL\d{3}$/.test(level)) throw new CpdlcError('LEVEL FORMAT FL350');
+  const mach = stationCode(requiredText(raw.mach, 'REQ MACH', 6)).replace(',', '.');
+  if (!/^M0\.\d{2}$/.test(mach)) throw new CpdlcError('MACH FORMAT M0.82');
+  const route = requiredText(raw.track_route, 'TRACK / ROUTE', 120);
+  const maxFl = raw.max_level ? stationCode(raw.max_level) : '';
+  if (maxFl && !/^FL\d{3}$/.test(maxFl)) throw new CpdlcError('MAX FL FORMAT FL380');
+
+  return [
+    'OCEANIC CLEARANCE REQUEST',
+    `FLT ${flt}`,
+    `OCA ${station}`,
+    `ENTRY ${entry} AT ${eta}Z`,
+    `REQ ${level} MACH ${mach}`,
+    `ROUTE ${route}`,
+    maxFl ? `MAX ${maxFl}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function oceanicClearanceText(raw: OceanicClearance): string {
+  const flt = stationCode(requiredText(raw.flight_no, 'FLT NO', 16));
+  const route = requiredText(raw.track_route, 'TRACK / ROUTE', 120);
+  const entry = stationCode(requiredText(raw.entry_point, 'ENTRY POINT', 12));
+  const eta = stationCode(requiredText(raw.eta, 'ENTRY ETA', 5)).replace(/Z$/, '');
+  if (!/^(?:[01]\d|2[0-3])[0-5]\d$/.test(eta)) throw new CpdlcError('ETA FORMAT HHMM');
+  const level = stationCode(requiredText(raw.level, 'CLEARED FL', 8));
+  if (!/^FL\d{3}$/.test(level)) throw new CpdlcError('LEVEL FORMAT FL350');
+  const mach = stationCode(requiredText(raw.mach, 'CLEARED MACH', 6)).replace(',', '.');
+  if (!/^M0\.\d{2}$/.test(mach)) throw new CpdlcError('MACH FORMAT M0.82');
+  const restriction = raw.restriction?.trim() ? requiredText(raw.restriction, 'RESTRICTION', 100) : '';
+  const extra = raw.text?.trim() ? requiredText(raw.text, 'FREE TEXT', 400) : '';
+
+  return [
+    'OCEANIC CLEARANCE',
+    `${flt} CLD VIA ${route}.`,
+    `CROSS ${entry} AT ${eta}Z.`,
+    `MNTN ${level} MACH ${mach}.`,
+    restriction ? `${restriction}.` : '',
+    extra,
+  ].filter(Boolean).join('\n');
+}
