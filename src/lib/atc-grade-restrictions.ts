@@ -1,5 +1,5 @@
 import { AEROPORTS_PTFS, CODES_OACI_VALIDES } from '@/lib/aeroports-ptfs';
-import { ATC_POSITIONS } from '@/lib/atc-positions';
+import { ATC_POSITIONS, getAtcPositionsForAirport, isIzocAirport } from '@/lib/atc-positions';
 
 export type AtcGradeInfo = { id: string; nom: string; ordre: number };
 
@@ -119,13 +119,25 @@ export function checkAtcAccess(
   position: string,
   ctx: AtcAccessContext
 ): AtcAccessResult {
-  if (ctx.bypass) return { allowed: true };
-
   const ap = normalizeAtcAirportCode(aeroport);
   const normalizedPosition = normalizeAtcPosition(position);
   if (!ap || !normalizedPosition) {
     return { allowed: false, code: 'forbidden', reason: 'Sélection ATC invalide.' };
   }
+
+  const allowedPositions = getAtcPositionsForAirport(ap);
+  if (!allowedPositions.includes(normalizedPosition)) {
+    return {
+      allowed: false,
+      code: 'forbidden',
+      reason: isIzocAirport(ap)
+        ? 'Sur IZOC, seules les positions Oceanic 1 à Oceanic 5 sont disponibles.'
+        : `La position ${normalizedPosition} n'est pas disponible sur ${ap}.`,
+    };
+  }
+
+  if (ctx.bypass) return { allowed: true };
+
   const userOrdre = ctx.userGrade?.ordre ?? 0;
   const userNom = ctx.userGrade?.nom ?? 'Aucun grade';
 
@@ -173,7 +185,7 @@ export function checkAtcAccess(
 
 export function isAirportSelectable(aeroport: string, ctx: AtcAccessContext): boolean {
   if (ctx.bypass) return true;
-  return ATC_POSITIONS.some((p) => checkAtcAccess(aeroport, p, ctx).allowed);
+  return getAtcPositionsForAirport(aeroport).some((p) => checkAtcAccess(aeroport, p, ctx).allowed);
 }
 
 export function getPositionAvailability(
