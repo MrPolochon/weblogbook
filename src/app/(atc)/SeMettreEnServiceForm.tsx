@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { ATC_POSITIONS } from '@/lib/atc-positions';
+import { getAtcPositionsForAirport } from '@/lib/atc-positions';
 import {
   checkAtcAccess,
   isAirportSelectable,
@@ -31,7 +31,8 @@ export default function SeMettreEnServiceForm({ accessContext, airportOptions, i
       const selectable = isAirportSelectable(a.code, accessContext);
       let reason: string | undefined;
       if (!selectable && !accessContext.bypass) {
-        const firstBlocked = ATC_POSITIONS.map((p) => checkAtcAccess(a.code, p, accessContext)).find((r) => !r.allowed);
+        const positionsForApt = getAtcPositionsForAirport(a.code);
+        const firstBlocked = positionsForApt.map((p) => checkAtcAccess(a.code, p, accessContext)).find((r) => !r.allowed);
         reason = firstBlocked && !firstBlocked.allowed ? firstBlocked.reason : 'Non autorisé pour votre grade';
       }
       return { ...a, selectable, reason };
@@ -40,7 +41,8 @@ export default function SeMettreEnServiceForm({ accessContext, airportOptions, i
 
   const positionOptions = useMemo(() => {
     if (!aeroport) return [];
-    return ATC_POSITIONS.map((p) => {
+    const positionsForApt = getAtcPositionsForAirport(aeroport);
+    return positionsForApt.map((p) => {
       const result = checkAtcAccess(aeroport, p, accessContext);
       return {
         position: p,
