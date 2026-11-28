@@ -8,6 +8,64 @@ import { radioDesktop } from '@/lib/radio-desktop';
 import { RadioSquelch } from '@/lib/radio-squelch';
 import { RadioMicMode, RadioTransmission } from '@/lib/radio-transmission';
 
+const OCEANIC_HF_FREQUENCY = '136.750';
+
+type HfStaticBed = {
+  context: AudioContext;
+  gain: GainNode;
+  source: AudioBufferSourceNode;
+};
+
+function createHfStaticBed(volume: number): HfStaticBed | null {
+  try {
+    const context = new AudioContext();
+    const durationSec = 4;
+    const sampleRate = context.sampleRate;
+    const frameCount = sampleRate * durationSec;
+    const buffer = context.createBuffer(1, frameCount, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    let lastOut = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.08 * white) / 1.08;
+      const crackle = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 0.95 : 0;
+      data[i] = Math.max(-1, Math.min(1, lastOut * 2.8 + white * 0.45 + crackle));
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+
+    const bandpass = context.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.value = 1350;
+    bandpass.Q.value = 0.7;
+
+    const gain = context.createGain();
+    gain.gain.value = volume <= 0 ? 0 : Math.max(0.25, Math.min(0.95, volume * 0.75));
+
+    source.connect(bandpass).connect(gain).connect(context.destination);
+    source.start();
+    void context.resume().catch(() => {});
+
+    return { context, gain, source };
+  } catch {
+    return null;
+  }
+}
+
+function stopHfStaticBed(bed: HfStaticBed | null) {
+  if (!bed) return;
+  try {
+    bed.gain.gain.value = 0;
+    bed.source.stop();
+    bed.source.disconnect();
+    bed.gain.disconnect();
+    void bed.context.close().catch(() => {});
+  } catch { /* ignore */ }
+}
+
 type Microphone = {
   stream: MediaStream;
   context: AudioContext;
@@ -32,6 +90,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const retries = useRef(0);
   const connectRef = useRef<(target: string, retry?: boolean) => Promise<void>>(async () => {});
   const soundRef = useRef<RadioSquelch | null>(null);
+  const hfStaticRef = useRef<HfStaticBed | null>(null);
   const effectsRef = useRef(true);
   const [effects, setEffectsState] = useState(true);
   const [powered, setPowered] = useState(false);
@@ -71,6 +130,8 @@ export function useVhfRadio(participantName: string, observer = false) {
     abortRef.current = null;
     soundRef.current?.close();
     soundRef.current = null;
+    stopHfStaticBed(hfStaticRef.current);
+    hfStaticRef.current = null;
     gate.current!.reset();
     setMode('muted');
     setPreparingMic(false);
@@ -113,7 +174,6 @@ export function useVhfRadio(participantName: string, observer = false) {
   const setMicMode = useCallback(async (next: RadioMicMode, deviceId = '') => {
     const room = roomRef.current;
     const requestId = ++micRequest.current;
-    // Close the audio gate before any await, including permission prompts.
     gate.current!.setMode('muted');
     setMode('muted');
     setPreparingMic(false);
@@ -138,7 +198,6 @@ export function useVhfRadio(participantName: string, observer = false) {
     const current = () => requestId === micRequest.current && roomRef.current === room && room.state === ConnectionState.Connected;
     try {
       if (!micRef.current) {
-        // Resume in the user gesture, before waiting for the permission dialog.
         context = new AudioContext();
         await context.resume();
         stream = await navigator.mediaDevices.getUserMedia({ audio: {
@@ -151,7 +210,6 @@ export function useVhfRadio(participantName: string, observer = false) {
         gain.gain.value = 0;
         const destination = context.createMediaStreamDestination();
         source.connect(gain).connect(destination);
-        // Publish only the gated stream. The raw microphone NEVER reaches Cloudflare.
         const track = new LocalAudioTrack(destination.stream.getAudioTracks()[0]);
         pending = { stream, context, source, gain, track };
         await room.localParticipant.publishTrack(track, {
@@ -216,6 +274,9 @@ export function useVhfRadio(participantName: string, observer = false) {
     if (!retry) retries.current = 0;
     cleanup();
     try { soundRef.current = new RadioSquelch(volumeRef.current); soundRef.current.setEnabled(effectsRef.current); } catch { /* Sound effects are optional. */ }
+    if (target.trim() === OCEANIC_HF_FREQUENCY) {
+      hfStaticRef.current = createHfStaticBed(volumeRef.current);
+    }
     const attempt = generation.current;
     setError('');
     setFrequency(target);
@@ -248,15 +309,12 @@ export function useVhfRadio(participantName: string, observer = false) {
       room.on(RoomEvent.ConnectionStateChanged, state => {
         setConnection(state);
         if (state !== ConnectionState.Connected) {
-            soundRef.current?.setReceive(false, 0);
-          // A reconnect never restores an open mic or a held PTT automatically.
+          soundRef.current?.setReceive(false, 0);
           void setMicMode('muted');
         }
       });
       room.on(RoomEvent.Disconnected, () => {
         if (roomRef.current !== activeRoom) return;
-        // connect() rejects with the original error after its own cleanup.
-        // Keep this attempt alive so the catch below can display that error.
         if (!joined) return;
         cleanup();
         scheduleRetry(target, activeRoom.connectionError || 'Radio déconnectée.');
@@ -285,7 +343,6 @@ export function useVhfRadio(participantName: string, observer = false) {
       setConnection(room.state);
       updateParticipants();
       void room.startAudio().catch(() => setAudioBlocked(true));
-      // Receive only until the user explicitly chooses PTT or open microphone.
     } catch (cause) {
       if (attempt !== generation.current) { if (room) void room.disconnect(); return; }
       cleanup();
@@ -298,6 +355,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const resumeAudio = useCallback(async () => {
     try {
       await soundRef.current?.resume();
+      await hfStaticRef.current?.context.resume();
       await playback.current.resume();
       await roomRef.current?.startAudio();
       await Promise.all(Array.from(audio.current.values(), el => el.play()));
@@ -308,6 +366,9 @@ export function useVhfRadio(participantName: string, observer = false) {
   const setVolume = useCallback((value: number) => {
     value = Number.isFinite(value) ? Math.max(0, Math.min(radioDesktop() ? 2 : 1, value)) : 0;
     soundRef.current?.setVolume(value);
+    if (hfStaticRef.current) {
+      hfStaticRef.current.gain.gain.value = value <= 0 ? 0 : Math.max(0.25, Math.min(0.95, value * 0.75));
+    }
     volumeRef.current = value;
     setVolumeState(value);
     audio.current.forEach(el => playback.current.setVolume(el, value));
@@ -342,4 +403,3 @@ export function useVhfRadio(participantName: string, observer = false) {
     press, release, releaseAll,
   };
 }
-
