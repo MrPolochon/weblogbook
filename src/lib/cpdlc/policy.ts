@@ -11,6 +11,11 @@ export const ACTIVE_PLANS = ['depose', 'en_attente', 'en_attente_copilote', 'acc
 export const OCEANIC_STATIONS = new Set(['IZOC']);
 const SELCAL_ALLOWED = new Set('ABCDEFGHJKLMPQRS'.split(''));
 
+export function isOceanicPosition(position: string): boolean {
+  const p = position.trim().toLowerCase();
+  return p === 'oceanic' || p.startsWith('oceanic ');
+}
+
 export function displayText(value: unknown): string {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .replace(/[^\x20-\x7E\n]/g, ' ').replace(/[ \t]+/g, ' ').trim();
@@ -96,24 +101,50 @@ export function coversAirport(station: CpdlcStation, airport: string): boolean {
     return isTmaAirport;
   }
 
-  return station.position === 'Center' || station.position === 'Oceanic';
+  return station.position === 'Center' || isOceanicPosition(station.position);
 }
 
-const PRIORITY = ['Delivery', 'Clairance', 'Ground', 'Tower', 'DEP', 'APP', 'Center', 'Oceanic'];
+const PRIORITY = [
+  'Delivery',
+  'Clairance',
+  'Ground',
+  'Tower',
+  'DEP',
+  'APP',
+  'Center',
+  'Oceanic',
+  'Oceanic 1',
+  'Oceanic 2',
+  'Oceanic 3',
+  'Oceanic 4',
+  'Oceanic 5',
+];
+
+function isSupportedAtcPosition(position: string): boolean {
+  return PRIORITY.includes(position) || isOceanicPosition(position);
+}
+
+function positionRank(position: string): number {
+  const idx = PRIORITY.indexOf(position);
+  if (idx !== -1) return idx;
+  if (isOceanicPosition(position)) return PRIORITY.indexOf('Oceanic 5') + 1;
+  return 999;
+}
 
 export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean): CpdlcStation | null {
   const target = airport.trim().toUpperCase();
   const exact = stations.find(s => {
     const code = s.code.trim().toUpperCase();
-    const pos = s.position.trim().toUpperCase();
-    return PRIORITY.includes(s.position) && (code === target || `${code}_${pos}` === target);
+    const pos = s.position.trim().toUpperCase().replace(/\s+/g, '');
+    const posRaw = s.position.trim().toUpperCase();
+    return isSupportedAtcPosition(s.position) && (code === target || `${code}_${pos}` === target || `${code}_${posRaw}` === target);
   });
   if (exact) return exact;
 
   const baseAirport = target.split('_')[0];
-  const candidates = stations.filter(s => PRIORITY.includes(s.position) && coversAirport(s, baseAirport));
+  const candidates = stations.filter(s => isSupportedAtcPosition(s.position) && coversAirport(s, baseAirport));
   candidates.sort((a, b) => {
-    const priority = PRIORITY.indexOf(a.position) - PRIORITY.indexOf(b.position);
+    const priority = positionRank(a.position) - positionRank(b.position);
     if (priority) return priority;
 
     const local = Number(b.code.split('_')[0] === baseAirport) - Number(a.code.split('_')[0] === baseAirport);
