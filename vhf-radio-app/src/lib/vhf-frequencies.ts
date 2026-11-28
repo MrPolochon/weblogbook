@@ -1,16 +1,14 @@
 /**
- * VHF Aviation Frequencies — espacement 8.33 kHz
+ * VHF & HF Oceanic Aviation Frequencies — espacement 8.33 kHz
  *
- * Plage : 118.000 → 132.975
- * MHz   : 118 à 132 (15 valeurs)
- * Décimales par MHz : 160 valeurs (000, 005, 010, 015, 025, 030, …, 990)
- *   → on exclut .020, .045, .070, .095 et leurs équivalents dans chaque bloc de 100
- *
- * Fréquence maximale : 132.975
+ * Plage VHF standard : 118.000 → 132.975
+ * Fréquence HF Océanique spéciale : 136.750 (IZOC — IZO OCEANIC, souffle statique HF fort)
  */
 
 export const VHF_MIN_MHZ = 118;
 export const VHF_MAX_MHZ = 132;
+export const OCEANIC_HF_FREQUENCY = '136.750';
+export const SPECIAL_FREQUENCIES = new Set<string>([OCEANIC_HF_FREQUENCY]);
 
 function generateDecimals(): string[] {
   const decimals: string[] = [];
@@ -32,7 +30,7 @@ function generateDecimals(): string[] {
 export const ALL_VHF_DECIMALS: string[] = generateDecimals();
 
 const ALL_FREQUENCIES_SET: Set<string> = (() => {
-  const set = new Set<string>();
+  const set = new Set<string>(SPECIAL_FREQUENCIES);
   for (let mhz = VHF_MIN_MHZ; mhz <= VHF_MAX_MHZ; mhz++) {
     for (const dec of ALL_VHF_DECIMALS) {
       const freq = `${mhz}.${dec}`;
@@ -52,11 +50,16 @@ export function isValidVhfFrequency(freq: string): boolean {
   return ALL_FREQUENCIES_SET.has(freq);
 }
 
+export function isOceanicHfFrequency(freq: string): boolean {
+  return SPECIAL_FREQUENCIES.has(freq.trim());
+}
+
 export function parseFrequency(freq: string): { mhz: number; decimal: string } | null {
   const match = freq.match(/^(\d{3})\.(\d{3})$/);
   if (!match) return null;
   const mhz = parseInt(match[1], 10);
   const decimal = match[2];
+  if (SPECIAL_FREQUENCIES.has(freq)) return { mhz, decimal };
   if (mhz < VHF_MIN_MHZ || mhz > VHF_MAX_MHZ) return null;
   if (!ALL_VHF_DECIMALS.includes(decimal)) return null;
   return { mhz, decimal };
@@ -73,15 +76,18 @@ export function getDecimalIndex(decimal: string): number {
 export function getMhzRange(): number[] {
   const range: number[] = [];
   for (let i = VHF_MIN_MHZ; i <= VHF_MAX_MHZ; i++) range.push(i);
+  range.push(136); // Bande HF Océanique (IZOC 136.750)
   return range;
 }
 
 export function getMaxDecimalForMhz(mhz: number): string {
+  if (mhz === 136) return '750';
   if (mhz === VHF_MAX_MHZ) return '975';
   return ALL_VHF_DECIMALS[ALL_VHF_DECIMALS.length - 1];
 }
 
 export function getDecimalsForMhz(mhz: number): string[] {
+  if (mhz === 136) return ['750'];
   if (mhz === VHF_MAX_MHZ) {
     return ALL_VHF_DECIMALS.filter(d => parseInt(d, 10) <= 975);
   }
