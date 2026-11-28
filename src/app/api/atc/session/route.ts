@@ -3,17 +3,17 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { stopAtisIfController } from '@/lib/atis-bot-api';
-import { ATC_POSITIONS } from '@/lib/atc-positions';
+import { getAtcPositionsForAirport } from '@/lib/atc-positions';
 import { CODES_OACI_VALIDES } from '@/lib/aeroports-ptfs';
 import { finaliserCloturesEnAttenteSansControleur } from '@/lib/plans-vol/closure';
 import { checkAtcAccess, isKnownAtcAirportCode, loadAllAtcAccessRules, loadAtcAccessContext } from '@/lib/atc-grade-restrictions';
 import { enforceAtcHandover } from '@/lib/events/atc-handover';
 
 /**
- * POST - Se mettre en service sur une position.
- * Règles : une position (aeroport, position) est bloquée tant que le contrôleur
- * ne se met pas hors service, sauf relève automatique à l'heure d'une réservation.
- * Une réservation active peut provoquer la relève automatique du titulaire précédent.
+- POST - Se mettre en service sur une position.
+- Règles : une position (aeroport, position) est bloquée tant que le contrôleur
+- ne se met pas hors service, sauf relève automatique à l'heure d'une réservation.
+- Une réservation active peut provoquer la relève automatique du titulaire précédent.
  */
 export async function POST(request: Request) {
   try {
@@ -32,8 +32,12 @@ export async function POST(request: Request) {
     if (!isKnownAtcAirportCode(ap, airportOptions ?? undefined)) {
       return NextResponse.json({ error: 'Aéroport ATC inconnu.' }, { status: 400 });
     }
-    if (!position || !(ATC_POSITIONS as readonly string[]).includes(String(position))) {
-      return NextResponse.json({ error: 'Position invalide (Delivery, Clairance, Ground, Tower, APP, DEP, Center).' }, { status: 400 });
+    const allowedPositions = getAtcPositionsForAirport(ap);
+    if (!position || !allowedPositions.includes(String(position))) {
+      return NextResponse.json(
+        { error: `Position invalide (${allowedPositions.join(', ')}).` },
+        { status: 400 },
+      );
     }
 
     const admin = createAdminClient();
