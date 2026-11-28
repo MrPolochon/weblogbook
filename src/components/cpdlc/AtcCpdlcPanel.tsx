@@ -8,7 +8,8 @@ import { useCpdlcAlarm } from './useCpdlcAlarm';
 import type { CpdlcCommand, CpdlcMessage, CpdlcStation } from '@/lib/cpdlc/types';
 import { useAtcTheme } from '@/contexts/AtcThemeContext';
 import { ATC_NAV_BTN, atcNavIdle, atcNavOpen } from '@/lib/atc-ui';
-import { clearanceText, routeStation } from '@/lib/cpdlc/policy';
+import { clearanceText, oceanicClearanceText, routeStation } from '@/lib/cpdlc/policy';
+import type { OceanicClearance } from '@/lib/cpdlc/policy';
 import { cn } from '@/lib/utils';
 
 type Clearance = NonNullable<Extract<CpdlcCommand, { action: 'respond' }>['clearance']>;
@@ -35,6 +36,8 @@ type Editor =
   | 'choice'
   | 'clearance'
   | 'preview'
+  | 'oceanic'
+  | 'oceanic_preview'
   | 'enroute'
   | 'enroute_preview'
   | 'aircraft_clearance'
@@ -48,10 +51,12 @@ type Editor =
 
 const upper = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 const emptyClearance: Clearance = { destination: '', departure: '', altitude: '', squawk: '', frequency: '', text: '' };
+const emptyOceanic: OceanicClearance = { flight_no: '', track_route: '', entry_point: '', eta: '', level: '', mach: '', restriction: '', text: '' };
 const emptyEnroute: EnrouteClearance = { directive: 'CLEARED CLIMB TO', value: '', restriction: '', text: '' };
 const time = (value: string) => new Date(value).toISOString().slice(11, 16) + 'Z';
 
 const isLogonMessage = (message: CpdlcMessage) => upper(message.body).startsWith('LOGON REQUEST');
+const isOceanicRequest = (message: CpdlcMessage) => upper(message.body).startsWith('OCEANIC CLEARANCE REQUEST');
 const isEnrouteRequest = (message: CpdlcMessage) => upper(message.body).startsWith('ATC REQUEST');
 const isPositionReport = (message: CpdlcMessage) => upper(message.body).startsWith('POSITION REPORT');
 const isHandoverNotice = (message: CpdlcMessage) => upper(message.body).startsWith('HANDOVER INCOMING');
@@ -62,6 +67,7 @@ const STALE_SESSION_MS = 90 * 60 * 1000;
 const kindLabel = (message: CpdlcMessage) => {
   if (typeof message.payload.request_type === 'string') return message.payload.request_type + ' REQUEST';
   if (isLogonMessage(message)) return 'LOGON REQUEST';
+  if (isOceanicRequest(message)) return 'OCEANIC REQ';
   if (isHandoverNotice(message)) return 'SECTOR HANDOVER';
   if (isEnrouteRequest(message)) return 'ATC REQUEST';
   if (isPositionReport(message)) return 'POSITION REPORT';
@@ -101,6 +107,7 @@ export default function AtcCpdlcPanel() {
   const [dismissedAt, setDismissedAt] = useState<Record<string, number>>({});
   const [editor, setEditor] = useState<Editor>(null);
   const [clearance, setClearance] = useState<Clearance>(emptyClearance);
+  const [oceanic, setOceanic] = useState<OceanicClearance>(emptyOceanic);
   const [enroute, setEnroute] = useState<EnrouteClearance>(emptyEnroute);
   const [replyText, setReplyText] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -248,12 +255,30 @@ export default function AtcCpdlcPanel() {
     }
   }
 
+  function prefillOceanicFromMessage(message: CpdlcMessage) {
+    const body = upper(message.body);
+    const entryMatch = body.match(/ENTRY\s+([A-Z0-9]+)\s+AT\s+([0-9]{4})Z?/);
+    const reqMatch = body.match(/REQ\s+(FL[0-9]{3})\s+MACH\s+(M0\.[0-9]{2})/);
+    const routeMatch = body.match(/ROUTE\s+(.+)/);
+    setOceanic({
+      flight_no: upper(message.from_station).trim(),
+      entry_point: entryMatch?.[1] ?? '',
+      eta: entryMatch?.[2] ?? '',
+      level: reqMatch?.[1] ?? '',
+      mach: reqMatch?.[2] ?? '',
+      track_route: routeMatch?.[1]?.trim() ?? '',
+      restriction: '',
+      text: '',
+    });
+  }
+
   function openMessage(message: CpdlcMessage) {
     if (!selectedId && !selectedAircraft) inboxScroll.current = content.current?.scrollTop ?? 0;
     if (draftMessageId.current !== message.id) {
       draftMessageId.current = message.id;
       setClearance(emptyClearance);
       prefillEnrouteFromMessage(message);
+      prefillOceanicFromMessage(message);
       setReplyText('');
       setTransferSession('');
     }
@@ -513,7 +538,9 @@ export default function AtcCpdlcPanel() {
                   ? `END CPDLC — ${selectedAircraft ?? ''}`
                   : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
                     ? `ORDER TO ${selectedAircraft ?? ''}`
-                    : `REPLY TO ${selected?.from_station ?? ''}`}
+                    : editor === 'oceanic' || editor === 'oceanic_preview'
+                      ? `OCEANIC CLEARANCE — ${selected?.from_station ?? ''}`
+                      : `REPLY TO ${selected?.from_station ?? ''}`}
           </h3>
           {editor === 'choice' && selected && <div className="space-y-4"><p className={cn('text-sm', muted)}>Select the clearance decision. No additional fields are required for refusal.</p><div className="grid grid-cols-2 gap-3"><button className="rounded-xl border border-emerald-500 bg-emerald-500/10 p-5 font-bold text-emerald-500" disabled={busy} onClick={() => setEditor('clearance')}>CLEAR <ChevronRight className="ml-1 inline h-4 w-4" /></button><button className="rounded-xl border border-red-500 bg-red-500/10 p-5 font-bold text-red-500" disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'REFUSED', client_request_id: requestId.current ?? crypto.randomUUID() })}>REFUSED</button></div></div>}
           {editor === 'clearance' && <form className="space-y-4" onSubmit={event => {
@@ -530,6 +557,59 @@ export default function AtcCpdlcPanel() {
             <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW MESSAGE <ArrowRight className="h-4 w-4" /></button>
           </form>}
           {editor === 'preview' && selected && <div className="space-y-4"><p className={cn('text-xs', muted)}>CHECK THE CLEARANCE BEFORE SENDING</p><pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">{clearancePreview(clearance)}</pre><div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setEditor('clearance')}>EDIT</button><button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'CLEAR', clearance, client_request_id: requestId.current ?? crypto.randomUUID() })}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}</button></div></div>}
+          {editor === 'oceanic' && selected && <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
+            event.preventDefault();
+            try { oceanicClearanceText(oceanic); }
+            catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK OCEANIC FIELDS'); return; }
+            setActionError('');
+            setEditor('oceanic_preview');
+          }}>
+            <p className="text-xs font-bold uppercase tracking-wider text-sky-400">STRUCTURED OCEANIC CLEARANCE</p>
+            <label className="block space-y-1 text-xs font-semibold">CLEARED TRACK / OCEANIC ROUTE
+              <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="TRACK C / MALOT 53N020W 54N030W" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1 text-xs font-semibold">OCEANIC ENTRY POINT
+                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="MALOT" />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold">CROSSING TIME (UTC)
+                <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1420" />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1 text-xs font-semibold">CLEARED FLIGHT LEVEL
+                <input required pattern="FL[0-9]{3}" maxLength={5} className={field} value={oceanic.level} onChange={e => setOceanic({ ...oceanic, level: upper(e.target.value) })} placeholder="FL360" />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold">CLEARED MACH NUMBER
+                <input required pattern="M0\.[0-9]{2}" maxLength={5} className={field} value={oceanic.mach} onChange={e => setOceanic({ ...oceanic, mach: upper(e.target.value).replace(',', '.') })} placeholder="M0.82" />
+              </label>
+            </div>
+            <label className="block space-y-1 text-xs font-semibold">TIME / LEVEL RESTRICTION (OPTIONAL)
+              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS MALOT NOT BEFORE 1420Z" />
+            </label>
+            <label className="block space-y-1 text-xs font-semibold">ADDITIONAL NOTE (OPTIONAL)
+              <textarea className={field} rows={2} maxLength={400} value={oceanic.text ?? ''} onChange={e => setOceanic({ ...oceanic, text: upper(e.target.value) })} />
+            </label>
+            <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW OCEANIC CLEARANCE <ArrowRight className="h-4 w-4" /></button>
+          </form>}
+          {editor === 'oceanic_preview' && selected && <div className="space-y-4">
+            <p className={cn('text-xs', muted)}>CHECK THE OCEANIC CLEARANCE BEFORE SENDING</p>
+            <pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">
+              {oceanicClearanceText(oceanic)}
+            </pre>
+            <div className="flex gap-2">
+              <button className={button} disabled={busy} onClick={() => setEditor('oceanic')}>EDIT</button>
+              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({
+                action: 'respond',
+                message_id: selected.id,
+                response: 'FREE_TEXT',
+                text: oceanicClearanceText(oceanic),
+                client_request_id: requestId.current ?? crypto.randomUUID(),
+              })}>
+                <Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND OCEANIC CLEARANCE'}
+              </button>
+            </div>
+          </div>}
           {editor === 'enroute' && selected && renderEnrouteForm(() => setEditor('enroute_preview'))}
           {editor === 'enroute_preview' && selected && <div className="space-y-4">
             <p className={cn('text-xs', muted)}>CHECK THE ENROUTE CLEARANCE BEFORE SENDING</p>
@@ -703,8 +783,9 @@ export default function AtcCpdlcPanel() {
           {selectedRequestAnswered && <p className={cn('text-xs', muted)}>THIS CLEARANCE REQUEST HAS ALREADY BEEN ANSWERED.</p>}
           {selected.incoming && <div className="flex flex-wrap gap-2">
             {isLogonMessage(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-emerald-600 text-white')} onClick={() => void acceptLogon(selected)}><Check className="h-4 w-4" /> ACCEPT LOGON</button>}
+            {isOceanicRequest(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => startEditor('oceanic')}><Send className="h-4 w-4" /> OCEANIC CLEARANCE</button>}
             {isEnrouteRequest(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => startEditor('enroute')}><Send className="h-4 w-4" /> CLEARANCE REPLY</button>}
-            {!selectedRequestAnswered && !['SYSTEM', 'WX', 'ATIS'].includes(selected.kind) && <button disabled={busy || !data?.available} className={cn(button, !isEnrouteRequest(selected) && !isLogonMessage(selected) && 'bg-sky-600 text-white')} onClick={() => startEditor(selected.kind === 'CLEARANCE' ? 'choice' : 'text')}><Send className="h-4 w-4" /> {isEnrouteRequest(selected) ? 'FREE TEXT' : 'REPLY'}</button>}
+            {!selectedRequestAnswered && !['SYSTEM', 'WX', 'ATIS'].includes(selected.kind) && <button disabled={busy || !data?.available} className={cn(button, !isEnrouteRequest(selected) && !isLogonMessage(selected) && !isOceanicRequest(selected) && 'bg-sky-600 text-white')} onClick={() => startEditor(selected.kind === 'CLEARANCE' ? 'choice' : 'text')}><Send className="h-4 w-4" /> {(isEnrouteRequest(selected) || isOceanicRequest(selected)) ? 'FREE TEXT' : 'REPLY'}</button>}
             {selectedRequestPending && ['CLEARANCE', 'FREE_TEXT'].includes(selected.kind) && <button disabled={busy || !data?.available} className={button} onClick={() => startEditor('transfer')}>TRANSFER</button>}
             {!selected.acknowledged && <button className={button} disabled={busy} onClick={() => void act({ action: 'ack', message_id: selected.id }).catch(reason => setActionError(String(reason)))}><Check className="h-4 w-4" /> ACK</button>}
           </div>}
