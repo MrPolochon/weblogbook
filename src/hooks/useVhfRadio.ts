@@ -43,7 +43,7 @@ function createHfStaticBed(volume: number): HfStaticBed | null {
     bandpass.Q.value = 0.7;
 
     const gain = context.createGain();
-    gain.gain.value = volume <= 0 ? 0 : Math.max(0.25, Math.min(0.95, volume * 0.75));
+    gain.gain.value = volume <= 0 ? 0 : Math.min(0.14, volume * 0.14);
 
     source.connect(bandpass).connect(gain).connect(context.destination);
     source.start();
@@ -380,7 +380,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     value = Number.isFinite(value) ? Math.max(0, Math.min(radioDesktop() ? 2 : 1, value)) : 0;
     soundRef.current?.setVolume(value);
     if (hfStaticRef.current) {
-      hfStaticRef.current.gain.gain.value = value <= 0 ? 0 : Math.max(0.25, Math.min(0.95, value * 0.75));
+      hfStaticRef.current.gain.gain.value = value <= 0 ? 0 : Math.min(0.14, value * 0.14);
     }
     volumeRef.current = value;
     setVolumeState(value);
