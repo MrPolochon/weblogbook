@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import FlightStripBoard from './FlightStripBoard';
+import NatTracksBoard from './cpdlc/NatTracksBoard';
 import type { StripData } from './FlightStrip';
 
 export interface OnlineSession { aeroport: string; position: string; user_id: string }
@@ -15,21 +16,14 @@ interface FlightStripBoardWrapperProps {
 }
 
 export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAeroport, onlineSessions }: FlightStripBoardWrapperProps) {
-  // État local des strips : initialisé depuis le SSR, mis à jour via API rapide
   const [strips, setStrips] = useState<StripData[]>(allStrips);
   const [activatedPlanIds, setActivatedPlanIds] = useState<Set<string>>(new Set());
   const refreshingRef = useRef(false);
 
-  // Resync depuis SSR si les props changent (router.refresh() ou navigation)
   useEffect(() => {
     setStrips(allStrips);
   }, [allStrips]);
 
-  /**
-   * refreshStrips — fetch rapide depuis /api/atc/strips (sans router.refresh).
-   * Remplace le router.refresh() complet par un simple appel API côté client.
-   * Typiquement ~80-150ms contre ~800-2000ms pour un router.refresh().
-   */
   const refreshStrips = useCallback(async () => {
     if (refreshingRef.current) return;
     refreshingRef.current = true;
@@ -47,16 +41,12 @@ export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAer
     }
   }, []);
 
-  // Écouter l'événement dispatché par AtcPlansRealtimeRefresh (remplace router.refresh)
   useEffect(() => {
     const handler = () => refreshStrips();
     window.addEventListener('atc-strips-refresh', handler);
     return () => window.removeEventListener('atc-strips-refresh', handler);
   }, [refreshStrips]);
 
-  // Polling de secours : garantit qu'aucune demande de clôture (ou autre update plans_vol)
-  // ne reste invisible si Supabase Realtime rate un event (websocket dropped, onglet en veille longue,
-  // réplication mal configurée). Pas exécuté si l'onglet est en arrière-plan pour économiser CPU/réseau.
   useEffect(() => {
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') refreshStrips();
@@ -64,8 +54,6 @@ export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAer
     return () => clearInterval(interval);
   }, [refreshStrips]);
 
-  // Refresh immédiat au retour de focus (onglet rebascule au premier plan, sortie de veille,
-  // changement de fenêtre). Comble la fenêtre pendant laquelle Realtime ne reçoit pas d'event.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshStrips();
@@ -78,7 +66,6 @@ export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAer
     };
   }, [refreshStrips]);
 
-  // Écouter les événements d'activation depuis la sidebar
   useEffect(() => {
     const handleActivation = (event: CustomEvent<{ planId: string }>) => {
       setActivatedPlanIds((prev) => {
@@ -91,14 +78,16 @@ export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAer
     return () => window.removeEventListener('activateStrip' as never, handleActivation as never);
   }, []);
 
-  // Filtrer : exclure les plans « à traiter » non encore activés
   const visibleStrips = strips.filter((strip) => {
-    // Use the current strip, not the older server-rendered pending list.
     const isATraiter = ['depose', 'en_attente'].includes(strip.statut);
     const isActivated = activatedPlanIds.has(strip.id);
     if (isATraiter && !isActivated) return false;
     return true;
   });
+
+  if (atcAeroport?.toUpperCase().startsWith('IZOC')) {
+    return <NatTracksBoard strips={visibleStrips} />;
+  }
 
   // Détection DUPE squawk Mode C
   const squawkModeCCounts = new Map<string, string[]>();
