@@ -59,4 +59,167 @@ export function validateInit(raw: unknown): CpdlcInit {
     if (!/^[A-Z]$/.test(init.atis_id)) throw new CpdlcError('ATIS ID FORMAT - ONE LETTER REQUIRED');
   }
   if (init.ete && !/^\d{2}[0-5]\d$/.test(init.ete)) throw new CpdlcError('ETE FORMAT HHMM');
-  if (init.utc && !/^(?:[01]\d|2[0
+  if (init.utc && !/^(?:[01]\d|2[0-3])[0-5]\d$/.test(init.utc)) throw new CpdlcError('UTC FORMAT HHMM');
+  if (!init.date) return init;
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(init.date)) throw new CpdlcError('DATE FORMAT DD/MM/YYYY');
+  const [day, month, year] = init.date.split('/').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (year < 2000 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new CpdlcError('INVALID DATE');
+  return init;
+}
+export function departureRequestText(init: CpdlcInit): string {
+  return ['DEPARTURE REQUEST', `ORIG/DEST ${init.dep}/${init.dest}`, `ATC CALLSIGN ${init.flight_no}`,
+    init.gate && `GATE NUMBER ${init.gate}`, init.atis_id && `ATIS ID ${init.atis_id}`,
+    init.text, init.aircraft_type && `A/C TYPE ${init.aircraft_type}`, `STATION ${init.station || init.dep}`].filter(Boolean).join('\n');
+}
+
+export function coversAirport(station: CpdlcStation, airport: string): boolean {
+  const baseAirport = airport.split('_')[0];
+  const baseStation = station.code.split('_')[0];
+  if (baseStation === baseAirport) return true;
+
+  if (OCEANIC_STATIONS.has(baseStation)) {
+    return OCEANIC_STATIONS.has(baseAirport);
+  }
+
+  const fir = AIRPORT_TO_FIR[baseStation];
+  if (!fir || fir !== AIRPORT_TO_FIR[baseAirport]) return false;
+
+  const tmaAirports = [...(TMA_CORE_BY_FIR[fir] ?? []), ...(TMA_SATELLITES_BY_FIR[fir] ?? [])];
+  const isTmaAirport = tmaAirports.includes(baseAirport);
+
+  if (['Delivery', 'Clairance'].includes(station.position)) {
+    return isTmaAirport && (TMA_CORE_BY_FIR[fir] ?? []).includes(baseStation);
+  }
+
+  if (['DEP', 'APP'].includes(station.position)) {
+    return isTmaAirport;
+  }
+
+  return station.position === 'Center' || station.position === 'Oceanic';
+}
+
+const PRIORITY = ['Delivery', 'Clairance', 'Ground', 'Tower', 'DEP', 'APP', 'Center', 'Oceanic'];
+
+export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean): CpdlcStation | null {
+  const target = airport.trim().toUpperCase();
+  const exact = stations.find(s => {
+    const code = s.code.trim().toUpperCase();
+    const pos = s.position.trim().toUpperCase();
+    return PRIORITY.includes(s.position) && (code === target || `${code}_${pos}` === target);
+  });
+  if (exact) return exact;
+
+  const baseAirport = target.split('_')[0];
+  const candidates = stations.filter(s => PRIORITY.includes(s.position) && coversAirport(s, baseAirport));
+  candidates.sort((a, b) => {
+    const priority = PRIORITY.indexOf(a.position) - PRIORITY.indexOf(b.position);
+    if (priority) return priority;
+
+    const local = Number(b.code.split('_')[0] === baseAirport) - Number(a.code.split('_')[0] === baseAirport);
+    if (local) return local;
+
+    return Date.parse(a.started_at) - Date.parse(b.started_at) || a.session_id.localeCompare(b.session_id);
+  });
+  return candidates[0] ?? null;
+}
+
+export function clearanceText(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') throw new CpdlcError('CLEARANCE DATA REQUIRED');
+  const c = raw as Record<string, unknown>;
+  const destination = airportCode(c.destination), departure = requiredText(c.departure, 'DEPARTURE', 120);
+  const altitude = requiredText(c.altitude, 'ALTITUDE', 12).replace(/\s+/g, '');
+  if (!/^(FL\d{3}|[1-9]\d{1,4}FT)$/.test(altitude)) throw new CpdlcError('ALTITUDE FORMAT 5000 FT OR FL050');
+  const squawk = requiredText(c.squawk, 'SQUAWK', 4);
+  if (!/^[0-7]{4}$/.test(squawk)) throw new CpdlcError('SQUAWK MUST BE FOUR OCTAL DIGITS');
+  const frequency = requiredText(c.frequency, 'FREQUENCY', 7).replace(',', '.');
+  if (!isValidVhfFrequency(frequency)) throw new CpdlcError('INVALID VHF FREQUENCY');
+  const departureLine = /^(EXPECT VECTORS|DIRECT\b)/.test(departure) ? departure : `${departure} DEPARTURE`;
+  return `CLD TO ${destination}.\n${departureLine}.\nMNTN ${altitude.replace(/FT$/, ' FT')}.\nDPRTR ON ${frequency} SQUAWK ${squawk}${c.text ? `\n${requiredText(c.text, 'TEXT', 1000)}` : ''}`;
+}
+
+export type OceanicRequest = {
+  flight_no: string;
+  station: string;
+  entry_point: string;
+  eta: string;
+  level: string;
+  mach: string;
+  track_route: string;
+  tmi?: string;
+  slop?: string;
+  selcal?: string;
+  max_level?: string;
+};
+
+export type OceanicClearance = {
+  flight_no: string;
+  track_route: string;
+  tmi?: string;
+  entry_point: string;
+  eta: string;
+  level: string;
+  mach: string;
+  slop?: string;
+  restriction?: string;
+  text?: string;
+};
+
+export function oceanicRequestText(raw: OceanicRequest): string {
+  const flt = stationCode(requiredText(raw.flight_no, 'FLT NO', 16));
+  const station = stationCode(requiredText(raw.station, 'OCA STATION', 12));
+  if (!/^[A-Z0-9_]{4,12}$/.test(station)) throw new CpdlcError('INVALID OCA STATION');
+  const entry = stationCode(requiredText(raw.entry_point, 'ENTRY POINT', 12));
+  const eta = stationCode(requiredText(raw.eta, 'ENTRY ETA', 5)).replace(/Z$/, '');
+  if (!/^(?:[01]\d|2[0-3])[0-5]\d$/.test(eta)) throw new CpdlcError('ETA FORMAT HHMM');
+  const level = stationCode(requiredText(raw.level, 'REQ FL', 8));
+  if (!/^FL\d{3}$/.test(level)) throw new CpdlcError('LEVEL FORMAT FL350');
+  const mach = stationCode(requiredText(raw.mach, 'REQ MACH', 6)).replace(',', '.');
+  if (!/^M0\.\d{2}$/.test(mach)) throw new CpdlcError('MACH FORMAT M0.82');
+  const route = requiredText(raw.track_route, 'TRACK / ROUTE', 120);
+  const tmi = raw.tmi?.trim() ? stationCode(raw.tmi).replace(/^TMI/, '') : '';
+  if (tmi && !/^\d{3}[A-Z]?$/.test(tmi)) throw new CpdlcError('TMI FORMAT 332 OR 332A');
+  const slop = raw.slop?.trim() ? requiredText(raw.slop, 'SLOP', 24) : '';
+  const selcal = raw.selcal?.trim() ? normalizeSelcal(raw.selcal) : '';
+  const maxFl = raw.max_level ? stationCode(raw.max_level) : '';
+  if (maxFl && !/^FL\d{3}$/.test(maxFl)) throw new CpdlcError('MAX FL FORMAT FL380');
+
+  return [
+    'OCEANIC CLEARANCE REQUEST',
+    `FLT ${flt}`,
+    `OCA ${station}`,
+    `ENTRY ${entry} AT ${eta}Z`,
+    `REQ ${level} MACH ${mach}`,
+    `ROUTE ${route}${tmi ? ` TMI ${tmi}` : ''}`,
+    slop && slop !== '0 NM (CENTERLINE)' ? `SLOP ${slop}` : '',
+    selcal ? `SELCAL ${selcal}` : '',
+    maxFl ? `MAX ${maxFl}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function oceanicClearanceText(raw: OceanicClearance): string {
+  const flt = stationCode(requiredText(raw.flight_no, 'FLT NO', 16));
+  const route = requiredText(raw.track_route, 'TRACK / ROUTE', 120);
+  const tmi = raw.tmi?.trim() ? stationCode(raw.tmi).replace(/^TMI/, '') : '';
+  if (tmi && !/^\d{3}[A-Z]?$/.test(tmi)) throw new CpdlcError('TMI FORMAT 332 OR 332A');
+  const entry = stationCode(requiredText(raw.entry_point, 'ENTRY POINT', 12));
+  const eta = stationCode(requiredText(raw.eta, 'ENTRY ETA', 5)).replace(/Z$/, '');
+  if (!/^(?:[01]\d|2[0-3])[0-5]\d$/.test(eta)) throw new CpdlcError('ETA FORMAT HHMM');
+  const level = stationCode(requiredText(raw.level, 'CLEARED FL', 8));
+  if (!/^FL\d{3}$/.test(level)) throw new CpdlcError('LEVEL FORMAT FL350');
+  const mach = stationCode(requiredText(raw.mach, 'CLEARED MACH', 6)).replace(',', '.');
+  if (!/^M0\.\d{2}$/.test(mach)) throw new CpdlcError('MACH FORMAT M0.82');
+  const slop = raw.slop?.trim() ? requiredText(raw.slop, 'SLOP', 24) : '';
+  const restriction = raw.restriction?.trim() ? requiredText(raw.restriction, 'RESTRICTION', 100) : '';
+  const extra = raw.text?.trim() ? requiredText(raw.text, 'FREE TEXT', 400) : '';
+
+  return [
+    'OCEANIC CLEARANCE',
+    `${flt} CLD VIA ${route}${tmi ? ` TMI ${tmi}` : ''}.`,
+    `CROSS ${entry} AT ${eta}Z.`,
+    `MNTN ${level} MACH ${mach}.`,
+    slop && slop !== '0 NM' ? `SLOP ${slop}.` : '',
+    restriction ? `${restriction}.` : '',
+    extra,
+  ].filter(Boolean).join('\n');
+}
