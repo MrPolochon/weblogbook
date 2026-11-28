@@ -8,6 +8,8 @@ export class CpdlcError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 export const ACTIVE_PLANS = ['depose', 'en_attente', 'en_attente_copilote', 'accepte', 'en_cours', 'automonitoring', 'en_attente_cloture', 'en_pause'];
+export const OCEANIC_STATIONS = new Set(['IZOC']);
+
 export function displayText(value: unknown): string {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .replace(/[^\x20-\x7E\n]/g, ' ').replace(/[ \t]+/g, ' ').trim();
@@ -21,7 +23,7 @@ export function requiredText(value: unknown, name: string, max = 1500): string {
 }
 export function airportCode(value: unknown): string {
   const code = stationCode(value);
-  if (!CODES_OACI_VALIDES.has(code)) throw new CpdlcError('INVALID AIRPORT');
+  if (!CODES_OACI_VALIDES.has(code) && !OCEANIC_STATIONS.has(code)) throw new CpdlcError('INVALID AIRPORT');
   return code;
 }
 export function uuid(value: unknown): string {
@@ -66,6 +68,10 @@ export function coversAirport(station: CpdlcStation, airport: string): boolean {
   const baseStation = station.code.split('_')[0];
   if (baseStation === baseAirport) return true;
 
+  if (OCEANIC_STATIONS.has(baseStation)) {
+    return OCEANIC_STATIONS.has(baseAirport);
+  }
+
   const fir = AIRPORT_TO_FIR[baseStation];
   if (!fir || fir !== AIRPORT_TO_FIR[baseAirport]) return false;
 
@@ -80,10 +86,10 @@ export function coversAirport(station: CpdlcStation, airport: string): boolean {
     return isTmaAirport;
   }
 
-  return station.position === 'Center';
+  return station.position === 'Center' || station.position === 'Oceanic';
 }
 
-const PRIORITY = ['Delivery', 'Clairance', 'Ground', 'Tower', 'DEP', 'APP', 'Center'];
+const PRIORITY = ['Delivery', 'Clairance', 'Ground', 'Tower', 'DEP', 'APP', 'Center', 'Oceanic'];
 
 export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean): CpdlcStation | null {
   const target = airport.trim().toUpperCase();
