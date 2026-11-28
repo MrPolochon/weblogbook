@@ -86,7 +86,14 @@ export default function FlightStripBoardWrapper({ allStrips, atcPosition, atcAer
   });
 
   if (atcAeroport?.toUpperCase().startsWith('IZOC')) {
-    return <NatTracksBoard strips={visibleStrips} />;
+    return (
+      <NatTracksBoard
+        strips={visibleStrips}
+        atcPosition={atcPosition}
+        onlineSessions={onlineSessions}
+        onRefresh={refreshStrips}
+      />
+    );
   }
 
   // Détection DUPE squawk Mode C
