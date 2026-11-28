@@ -74,8 +74,8 @@ function formatAltitude(raw?: string | null): string {
   if (clean.startsWith('FL') || clean.startsWith('A')) return clean;
   const num = Number(clean);
   if (!Number.isNaN(num)) {
-    if (num >= 10000) return `FL${Math.round(num / 100)}`;
-    if (num >= 100 && num < 1000) return `FL${num}`;
+    if (num >= 10000) return 'FL' + Math.round(num / 100);
+    if (num >= 100 && num < 1000) return 'FL' + num;
   }
   return clean;
 }
@@ -117,7 +117,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
     return String(day).padStart(3, '0');
   });
 
-  // Synchronise les SELCAL et FL depuis l'inbox CPDLC IZOC (logons + clairances)
   const fetchCpdlcMeta = useCallback(async () => {
     try {
       const res = await fetch('/api/cpdlc?station=IZOC', { cache: 'no-store' });
@@ -135,7 +134,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         const sc = text.match(/SELCAL\s+([A-S]{2}-[A-S]{2})/);
         if (sc) nextSelcal[flight] = sc[1];
         const fl = text.match(/\bFL\s*(\d{3})\b/);
-        if (fl) nextFl[flight] = `FL${fl[1]}`;
+        if (fl) nextFl[flight] = 'FL' + fl[1];
       }
       setCpdlcSelcalMap(nextSelcal);
       setCpdlcFlMap(nextFl);
@@ -152,7 +151,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
     return () => clearInterval(timer);
   }, [fetchCpdlcMeta]);
 
-  // Index des infos par callsign (strips + activeFlights + CPDLC)
   const flightInfoByCallsign = useMemo(() => {
     const map: Record<string, { callsign: string; fl: string; selcal?: string; route?: string; strip?: StripData }> = {};
     for (const f of activeFlights) {
@@ -187,7 +185,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
     return map;
   }, [strips, activeFlights, cpdlcSelcalMap, cpdlcFlMap]);
 
-  // Strips non encore posés dans le tableau NAT (file d'attente océanique en bas)
   const stagingStrips = useMemo(() => {
     return strips.filter(s => {
       const cs = s.numero_vol.toUpperCase().trim();
@@ -314,8 +311,8 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         })}
         <button
           type="button"
-          onClick={() => setPickerTarget({ trackId: track.id, slot, label: `${track.name} · ${pointLabel}` })}
-          title={`Placer un vol sur ${track.name} (${pointLabel})`}
+          onClick={() => setPickerTarget({ trackId: track.id, slot, label: track.name + ' · ' + pointLabel })}
+          title={'Placer un vol sur ' + track.name + ' (' + pointLabel + ')'}
           className="inline-flex h-5 w-5 items-center justify-center rounded border border-white/15 bg-black/30 text-white/50 transition hover:border-white/50 hover:text-white"
         >
           <Plus size={11} />
@@ -326,7 +323,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-2">
-      {/* Tableau NAT TRACKS A à L */}
       <div className="flex flex-1 min-h-0 w-full flex-col overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -381,8 +377,8 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
             <tbody>
               {NAT_TRACKS.map(track => {
                 const theme = COURSE_THEME[track.course];
-                const cellProps = (slot: SlotKey) => {
-                  const key = `${track.id}:${slot}`;
+                const makeCellProps = (slot: SlotKey) => {
+                  const key = track.id + ':' + slot;
                   const isOver = dragOverCell === key;
                   return {
                     onDragOver: (e: React.DragEvent) => {
@@ -394,50 +390,53 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
                       if (dragOverCell === key) setDragOverCell(null);
                     },
                     onDrop: (e: React.DropEvent) => handleDropOnCell(e, track.id, slot),
-                    className={`border ${theme.border} px-2 py-1.5 text-center align-top transition-colors ${
-                      isOver ? 'ring-2 ring-inset ring-cyan-400 bg-cyan-500/20' : ''
-                    }`,
+                    className: [
+                      'border',
+                      theme.border,
+                      'px-2 py-1.5 text-center align-top transition-colors',
+                      isOver ? 'ring-2 ring-inset ring-cyan-400 bg-cyan-500/20' : '',
+                    ].join(' '),
                   };
                 };
 
                 return (
-                  <tr key={track.id} className={`${theme.rowBg}`}>
-                    <td className={`border ${theme.border} px-2.5 py-2 align-middle font-bold tracking-wide text-white`}>
+                  <tr key={track.id} className={theme.rowBg}>
+                    <td className={['border', theme.border, 'px-2.5 py-2 align-middle font-bold tracking-wide text-white'].join(' ')}>
                       {track.name}
                     </td>
 
-                    <td {...cellProps('COURSE')}>
-                      <span className={`inline-block rounded border px-2 py-0.5 text-[11px] font-bold tracking-wider ${theme.badge}`}>
+                    <td {...makeCellProps('COURSE')}>
+                      <span className={['inline-block rounded border px-2 py-0.5 text-[11px] font-bold tracking-wider', theme.badge].join(' ')}>
                         {track.course}
                       </span>
                       {renderCellFlights(track, 'COURSE', track.course)}
                     </td>
 
-                    <td {...cellProps('P1')}>
-                      <div className={`font-bold tracking-wider ${theme.text}`}>{track.p1}</div>
+                    <td {...makeCellProps('P1')}>
+                      <div className={['font-bold tracking-wider', theme.text].join(' ')}>{track.p1}</div>
                       {renderCellFlights(track, 'P1', track.p1)}
                     </td>
 
                     {track.p3 ? (
                       <>
-                        <td {...cellProps('P2')}>
-                          <div className={`font-bold tracking-wider ${theme.text}`}>{track.p2}</div>
+                        <td {...makeCellProps('P2')}>
+                          <div className={['font-bold tracking-wider', theme.text].join(' ')}>{track.p2}</div>
                           {renderCellFlights(track, 'P2', track.p2)}
                         </td>
-                        <td {...cellProps('P3')}>
-                          <div className={`font-bold tracking-wider ${theme.text}`}>{track.p3}</div>
+                        <td {...makeCellProps('P3')}>
+                          <div className={['font-bold tracking-wider', theme.text].join(' ')}>{track.p3}</div>
                           {renderCellFlights(track, 'P3', track.p3)}
                         </td>
                       </>
                     ) : (
-                      <td colSpan={2} {...cellProps('P2')}>
-                        <div className={`font-bold tracking-wider ${theme.text}`}>{track.p2}</div>
+                      <td colSpan={2} {...makeCellProps('P2')}>
+                        <div className={['font-bold tracking-wider', theme.text].join(' ')}>{track.p2}</div>
                         {renderCellFlights(track, 'P2', track.p2)}
                       </td>
                     )}
 
-                    <td {...cellProps('P4')}>
-                      <div className={`font-bold tracking-wider ${theme.text}`}>{track.p4}</div>
+                    <td {...makeCellProps('P4')}>
+                      <div className={['font-bold tracking-wider', theme.text].join(' ')}>{track.p4}</div>
                       {renderCellFlights(track, 'P4', track.p4)}
                     </td>
                   </tr>
@@ -448,7 +447,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         </div>
       </div>
 
-      {/* File d'attente océanique compacte (remplace SOL / DÉPART / ARRIVÉE) */}
       <div
         onDragOver={e => {
           e.preventDefault();
@@ -459,11 +457,12 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
           if (dragOverCell === 'STAGING') setDragOverCell(null);
         }}
         onDrop={handleDropOnStaging}
-        className={`shrink-0 rounded-xl border px-3 py-2 transition-colors ${
+        className={[
+          'shrink-0 rounded-xl border px-3 py-2 transition-colors',
           dragOverCell === 'STAGING'
             ? 'border-cyan-400 bg-cyan-950/30'
-            : 'border-slate-700/80 bg-slate-900/85'
-        }`}
+            : 'border-slate-700/80 bg-slate-900/85',
+        ].join(' ')}
       >
         <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono">
           <span className="font-bold uppercase tracking-wider text-slate-300">
@@ -515,7 +514,6 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         )}
       </div>
 
-      {/* Popover rapide pour placer un vol au clic */}
       {pickerTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setPickerTarget(null)}>
           <div
