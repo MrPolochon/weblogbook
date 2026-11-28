@@ -58,6 +58,8 @@ export const AEROPORTS_PTFS: readonly AeroportPTFS[] = [
   // Porte-avions (PTFS) — pas sur ptfs.app/charts ; codes style I… alignés jeu / usage communautaire
   { code: 'IGFD', nom: 'USS Gerald R. Ford (porte-avions)', taille: 'military', tourisme: false, passagersMax: 800, cargoMax: 15000, industriel: false, militaireSeulement: true },
   { code: 'IQEL', nom: 'HMS Queen Elizabeth (porte-avions)', taille: 'military', tourisme: false, passagersMax: 800, cargoMax: 15000, industriel: false, militaireSeulement: true },
+  // Secteur Océanique HF (CPDLC / SELCAL prioritaire — bruit statique HF 136.750)
+  { code: 'IZOC', nom: 'Izo Oceanic (HF 136.750)', taille: 'international', tourisme: false, passagersMax: 0, cargoMax: 0, industriel: false, freq: '136.750', militaireSeulement: true },
 ] as const;
 
 // Waypoints/VOR/DME du réseau PTFS
@@ -211,12 +213,13 @@ export const ESPACES_AERIENS: readonly EspaceAerien[] = [
   { code: 'LARNACA', nom: 'Larnaca FIR', type: 'FIR' },
   { code: 'PERTH', nom: 'Perth FIR', type: 'FIR' },
   { code: 'IZOLIRANI', nom: 'Izolirani FIR', type: 'FIR' },
+  { code: 'IZOC', nom: 'Izo Oceanic', type: 'FIR' },
   { code: 'SKOPELOS', nom: 'Skopelos TMA', type: 'TMA' },
 ] as const;
 
 export const CODES_OACI_VALIDES: Set<string> = new Set(AEROPORTS_PTFS.map((a) => a.code));
 
-/** Vol civil / compagnie : tous les aéroports PTFS sauf ceux en `militaireSeulement` (porte-avions IGFD, IQEL). Les bases IIAB, IGAR, ISCM, etc. sont incluses. */
+/** Vol civil / compagnie : tous les aéroports PTFS sauf ceux en `militaireSeulement` (porte-avions IGFD, IQEL, secteur océanique IZOC). Les bases IIAB, IGAR, ISCM, etc. sont incluses. */
 export const AEROPORTS_VOL_CIVIL: AeroportPTFS[] = AEROPORTS_PTFS.filter((a) => !a.militaireSeulement);
 
 export function getAeroportLabel(code: string | null | undefined): string {
@@ -457,15 +460,11 @@ export function estimerPassagers(
   };
   const coefficient = calculerCoefficientRemplissage(codeDepart, codeArrivee, prixNettoye, ctxComplet);
 
-  // Le coefficient peut dépasser 1.0 en interne (maxRate jusqu'à 1.10) suite aux
-  // buffs cumulés. Le résultat final est néanmoins plafonné à la capacité physique
-  // de l'avion (impossible d'embarquer plus que les sièges).
   const passagersPotentiels = Math.floor(capaciteAvion * coefficient);
   const passagers = Math.min(passagersPotentiels, capaciteAvion, passagersDisponibles);
   const remplissage = capaciteAvion > 0 ? passagers / capaciteAvion : 0;
   const revenus = passagers * prixNettoye;
 
-  // Avertissements recalibrés sur la nouvelle courbe.
   const aD = getAeroportInfo(codeDepart);
   const aA = getAeroportInfo(codeArrivee);
   const refMoyen = aD && aA ? (PARAMS_PAX[aD.taille].ref + PARAMS_PAX[aA.taille].ref) / 2 : 100;
@@ -486,10 +485,6 @@ export function estimerPassagers(
 
 /**
  * Calcule le nombre RÉEL de passagers (côté serveur, avec variance ±10 %).
- *
- * La variance est volontairement plus faible qu'avant (était ±30 %) pour que
- * l'estimation client soit prédictive et que le résultat ne s'écarte pas
- * trop de ce qui est annoncé.
  */
 export function calculerPassagersReels(
   codeDepart: string,
@@ -510,7 +505,7 @@ export function calculerPassagersReels(
   };
   const coefficientMoyen = calculerCoefficientRemplissage(codeDepart, codeArrivee, prixNettoye, ctxComplet);
 
-  const variationMax = 0.10; // ±10 % (était ±30 %)
+  const variationMax = 0.10;
   const aleatoire = (Math.random() * 2 - 1) * variationMax;
   let coefficientReel = coefficientMoyen + aleatoire;
 
@@ -523,9 +518,6 @@ export function calculerPassagersReels(
 
   const chanceux = aleatoire > 0.05 && coefficientMoyen < 0.5;
 
-  // Plafonnement à la capacité physique de l'avion : le coefficient peut dépasser 1.0
-  // en interne (maxRate jusqu'à 1.10 + variance positive) mais on ne peut jamais
-  // embarquer plus de passagers qu'il n'y a de sièges.
   const passagersPotentiels = Math.floor(capaciteAvion * coefficientReel);
   const passagers = Math.min(passagersPotentiels, capaciteAvion, passagersDisponibles);
   const remplissage = capaciteAvion > 0 ? passagers / capaciteAvion : 0;
@@ -534,28 +526,6 @@ export function calculerPassagersReels(
   return { passagers, remplissage, revenus, chanceux };
 }
 
-// =====================================================
-// SYSTÈME DE DEMANDE CARGO — VERSION REFONDUE
-// =====================================================
-// Symétrique à la demande PAX : courbe logistique paramétrée par taille
-// d'aéroport (cf. PARAMS_CARGO ci-dessus).
-//
-// Buffs additifs spécifiques :
-//   - Industriel (départ OU arrivée) → +0.30
-//   - Militaire (départ OU arrivée)  → +0.20
-//   - Isolement                       → 0.15 / 0.30 / 0.45 / 0.60
-//   Somme cappée à BUFFS_CAP (0.50).
-//
-// Équilibrage : un vol cargo plein au prix optimal rapporte ~1.5–2× un vol
-// PAX plein équivalent. Boeing 777F (~50 t) à 1.2 F$/kg ≈ 60 000 F$.
-
-// =====================================================
-// TYPES DE CARGAISON
-// =====================================================
-// Chaque vol cargo a un type de cargaison aléatoire qui affecte :
-// - Le coefficient de ponctualité (express/périssables = plus sensibles au retard)
-// - Le bonus de revenu (dangereux/surdimensionné = +1% revenu)
-
 export type TypeCargaison = 'general' | 'express' | 'perissable' | 'dangereux' | 'surdimensionne' | 'marchandise_rare';
 
 export interface CargaisonInfo {
@@ -563,11 +533,8 @@ export interface CargaisonInfo {
   nom: string;
   icon: string;
   color: string;
-  // Multiplicateur de pénalité de retard (1.0 = normal, 2.0 = double pénalité)
   sensibiliteRetard: number;
-  // Bonus de revenu en pourcentage (0 = pas de bonus, 1 = +1%)
   bonusRevenu: number;
-  // Probabilité de base (sera normalisée)
   probabilite: number;
 }
 
@@ -577,59 +544,57 @@ export const TYPES_CARGAISON: Record<TypeCargaison, CargaisonInfo> = {
     nom: 'Marchandises générales',
     icon: '📦',
     color: 'text-slate-400',
-    sensibiliteRetard: 1.0,  // Normal
+    sensibiliteRetard: 1.0,
     bonusRevenu: 0,
-    probabilite: 80,         // 80% des vols
+    probabilite: 80,
   },
   express: {
     id: 'express',
     nom: 'Colis express',
     icon: '⚡',
     color: 'text-amber-400',
-    sensibiliteRetard: 2.0,  // Double pénalité si retard
+    sensibiliteRetard: 2.0,
     bonusRevenu: 0,
-    probabilite: 8,          // 8% des vols
+    probabilite: 8,
   },
   perissable: {
     id: 'perissable',
     nom: 'Denrées périssables',
     icon: '🧊',
     color: 'text-cyan-400',
-    sensibiliteRetard: 2.0,  // Double pénalité si retard
+    sensibiliteRetard: 2.0,
     bonusRevenu: 0,
-    probabilite: 7,          // 7% des vols
+    probabilite: 7,
   },
   dangereux: {
     id: 'dangereux',
     nom: 'Matières dangereuses',
     icon: '☢️',
     color: 'text-red-400',
-    sensibiliteRetard: 1.0,  // Normal (pas sensible au temps)
-    bonusRevenu: 1,          // +1% bonus revenu
-    probabilite: 3,          // 3% des vols (rare)
+    sensibiliteRetard: 1.0,
+    bonusRevenu: 1,
+    probabilite: 3,
   },
   surdimensionne: {
     id: 'surdimensionne',
     nom: 'Cargo surdimensionné',
     icon: '🚛',
     color: 'text-purple-400',
-    sensibiliteRetard: 1.0,  // Normal (pas sensible au temps)
-    bonusRevenu: 1,          // +1% bonus revenu
-    probabilite: 2,          // 2% des vols (très rare)
+    sensibiliteRetard: 1.0,
+    bonusRevenu: 1,
+    probabilite: 2,
   },
-  // Cargo complémentaire sur vols passagers uniquement : 1% chance (voir MARCHANDISES_RARES)
   marchandise_rare: {
     id: 'marchandise_rare',
     nom: 'Marchandise rare',
     icon: '💎',
     color: 'text-amber-300',
     sensibiliteRetard: 1.0,
-    bonusRevenu: 30,         // +30% sur la part cargo
-    probabilite: 0,          // jamais tiré dans genererTypeCargaison ; utilisé par genererTypeCargaisonComplementaire
+    bonusRevenu: 30,
+    probabilite: 0,
   },
 };
 
-/** Libellés des marchandises rares (1% sur cargo complémentaire vols passagers) */
 export const MARCHANDISES_RARES = [
   'Voiture de luxe',
   'Voiture de collection',
@@ -646,21 +611,10 @@ export const MARCHANDISES_RARES = [
 
 export type MarchandiseRare = (typeof MARCHANDISES_RARES)[number];
 
-/** Retourne une marchandise rare aléatoire (pour affichage ou tirage). */
 export function getMarchandiseRareAleatoire(): MarchandiseRare {
   return MARCHANDISES_RARES[Math.floor(Math.random() * MARCHANDISES_RARES.length)];
 }
 
-/**
- * Génère aléatoirement un type de cargaison basé sur les probabilités
- * 
- * Répartition :
- * - Marchandises générales : 80%
- * - Colis express : 8%
- * - Denrées périssables : 7%
- * - Matières dangereuses : 3%
- * - Cargo surdimensionné : 2%
- */
 export function genererTypeCargaison(): TypeCargaison {
   const types = Object.values(TYPES_CARGAISON);
   const totalProba = types.reduce((sum, t) => sum + t.probabilite, 0);
@@ -674,36 +628,18 @@ export function genererTypeCargaison(): TypeCargaison {
     }
   }
   
-  // Fallback (ne devrait jamais arriver)
   return 'general';
 }
 
-/**
- * Génère un type de cargaison pour le cargo complémentaire sur vols passagers.
- * 1 % de chance d'obtenir une marchandise rare (+30 % bonus sur la part cargo).
- */
 export function genererTypeCargaisonComplementaire(): TypeCargaison {
   if (Math.random() < 0.01) return 'marchandise_rare';
   return genererTypeCargaison();
 }
 
-/**
- * Récupère les informations d'un type de cargaison
- */
 export function getCargaisonInfo(type: TypeCargaison): CargaisonInfo {
   return TYPES_CARGAISON[type] || TYPES_CARGAISON.general;
 }
 
-/**
- * Coefficient de chargement CARGO (entre 0 et 1.0).
- *
- * Ordre figé d'application :
- *   1. Garde-fou prix max absolu CARGO → 0
- *   2. Taux base = logistic(prix, params moyens)
- *   3. Somme des buffs additifs (industriel, militaire, isolement) cappée à BUFFS_CAP
- *   4. Malus saturation (< 30 % dispo) puis petit-aéroport+gros-cargo (>30 t)
- *   5. Plafond final 1.0 (jamais plus que la capacité physique)
- */
 export function calculerCoefficientChargementCargo(
   codeDepart: string,
   codeArrivee: string,
@@ -745,7 +681,6 @@ export function calculerCoefficientChargementCargo(
   return Math.max(0, Math.min(1.0, taux));
 }
 
-/** Prix optimal recommandé pour le cargo (utilisé par l'UI tarifs). */
 export function getPrixOptimalCargo(codeDepart: string, codeArrivee: string): { min: number; optimal: number; max: number; critique: number; maxAbsolu: number } {
   const aD = getAeroportInfo(codeDepart);
   const aA = getAeroportInfo(codeArrivee);
@@ -762,7 +697,6 @@ export function getPrixOptimalCargo(codeDepart: string, codeArrivee: string): { 
   };
 }
 
-/** Estimation moyenne CARGO (déterministe, pour affichage prévisionnel). */
 export function estimerCargo(
   codeDepart: string,
   codeArrivee: string,
@@ -783,7 +717,6 @@ export function estimerCargo(
   const chargement = capaciteCargo > 0 ? cargo / capaciteCargo : 0;
   const revenus = cargo * prixNettoye;
 
-  // Avertissements recalibrés sur la nouvelle courbe.
   const aD = getAeroportInfo(codeDepart);
   const aA = getAeroportInfo(codeArrivee);
   const refMoyen = aD && aA ? (PARAMS_CARGO[aD.taille].ref + PARAMS_CARGO[aA.taille].ref) / 2 : 1;
@@ -802,10 +735,6 @@ export function estimerCargo(
   return { cargo, chargement, revenus, avertissement };
 }
 
-/**
- * Calcule le cargo RÉEL côté serveur (variance ±12 %, était ±20 %).
- * Génère également le type de cargaison (cf. genererTypeCargaison).
- */
 export function calculerCargoReel(
   codeDepart: string,
   codeArrivee: string,
@@ -827,7 +756,7 @@ export function calculerCargoReel(
   };
   const coefficientMoyen = calculerCoefficientChargementCargo(codeDepart, codeArrivee, prixNettoye, ctxComplet);
 
-  const variationMax = 0.12; // ±12 % (était ±20 %)
+  const variationMax = 0.12;
   const aleatoire = (Math.random() * 2 - 1) * variationMax;
   let coefficientReel = coefficientMoyen + aleatoire;
   coefficientReel = Math.max(0, Math.min(1.0, coefficientReel));
