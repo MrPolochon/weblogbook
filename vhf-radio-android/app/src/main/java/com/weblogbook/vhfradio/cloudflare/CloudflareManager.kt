@@ -32,6 +32,10 @@ import kotlin.coroutines.resumeWithException
  * Each retune gets new peer connections and a short-lived, room-bound ticket.
  */
 class CloudflareManager(private val context: Context) {
+    companion object {
+        const val OCEANIC_HF_FREQUENCY = "136.750"
+    }
+
     enum class ConnectionStatus { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
     data class ParticipantInfo(val identity: String, val name: String, val isSpeaking: Boolean)
     private val _connectionState = MutableStateFlow(ConnectionStatus.DISCONNECTED)
@@ -54,6 +58,7 @@ class CloudflareManager(private val context: Context) {
     private var connectionJob: Job? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var collisionAndroidAudioTrack: AndroidAudioTrack? = null
+    private var hfStaticAudioTrack: AndroidAudioTrack? = null
 
     init {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
@@ -82,6 +87,9 @@ class CloudflareManager(private val context: Context) {
         disconnect()
         _powered.value = true
         _currentFrequency.value = freq
+        if (freq.trim() == OCEANIC_HF_FREQUENCY) {
+            startHfStaticSound()
+        }
         connectionJob = scope.launch {
             var attempt = 0
             while (isActive && _powered.value) {
@@ -132,6 +140,7 @@ class CloudflareManager(private val context: Context) {
         _powered.value = false
         connectionJob?.cancel(); connectionJob = null
         mute()
+        stopHfStaticSound()
         val old = current; current = null; old?.close()
         _connectionState.value = ConnectionStatus.DISCONNECTED
         _connectionError.value = null
@@ -162,7 +171,6 @@ class CloudflareManager(private val context: Context) {
                 _micMode.value = controls.mode
                 applyTransmit()
             } catch (cancelled: CancellationException) {
-                // An interrupted SDP publication cannot safely be reused by another PTT press.
                 if (current === session && !session.microphonePrepared) fail(session, "Activation du microphone interrompue")
                 throw cancelled
             }
@@ -177,6 +185,7 @@ class CloudflareManager(private val context: Context) {
         current?.microphone?.setEnabled(transmit)
         current?.muteInput(!transmit)
         _isTransmitting.value = transmit
+        hfStaticAudioTrack?.setVolume(computeHfStaticGain(_volume.value, transmit))
         updateSquelch()
     }
     fun setVolume(value: Float) {
@@ -184,6 +193,7 @@ class CloudflareManager(private val context: Context) {
         preferences.saveVolume(_volume.value)
         current?.setVolume(_volume.value)
         collisionAndroidAudioTrack?.setVolume(RadioVolume.effectLevel(_volume.value))
+        hfStaticAudioTrack?.setVolume(computeHfStaticGain(_volume.value, _isTransmitting.value))
     }
     fun setEffects(enabled: Boolean) { _effects.value = enabled; updateSquelch() }
     private fun updateSquelch() {
@@ -364,7 +374,6 @@ class CloudflareManager(private val context: Context) {
                     subscriptions[track.get("peerId").asString] = track.get("mid").asString
                 }
                 setDescription(subscriber!!, response.getAsJsonObject("sessionDescription"), false)
-                // Receiver reuse does not always produce another onTrack callback.
                 subscriber!!.transceivers.forEach { transceiver ->
                     val id = subscriptions.entries.find { it.value == transceiver.mid }?.key
                     if (id != null) (transceiver.receiver.track() as? AudioTrack)?.let { track ->
@@ -375,8 +384,6 @@ class CloudflareManager(private val context: Context) {
                 }
                 val answer = localDescription(subscriber!!, false)
                 rpc("answer", mapOf("sessionDescription" to answer))
-                // SDP acceptance can precede ICE/DTLS readiness. Hold the lock
-                // until the receiving transport can accept another participant.
                 withTimeout(15_000) {
                     while (subscriber!!.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) {
                         check(!closed && subscriber!!.connectionState() != PeerConnection.PeerConnectionState.FAILED)
@@ -391,12 +398,12 @@ class CloudflareManager(private val context: Context) {
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) { }
             override fun onIceConnectionReceivingChange(receiving: Boolean) { }
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) { }
-            override fun onIceCandidate(candidate: IceCandidate) { /* full ICE gathering before SDP */ }
+            override fun onIceCandidate(candidate: IceCandidate) { }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) { }
             override fun onAddStream(stream: MediaStream) { }
             override fun onRemoveStream(stream: MediaStream) { }
             override fun onDataChannel(channel: DataChannel) { channel.close() }
-            override fun onRenegotiationNeeded() { /* explicit serialized negotiations only */ }
+            override fun onRenegotiationNeeded() { }
             override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) { }
             override fun onTrack(transceiver: RtpTransceiver) {
                 if (!receive) return
@@ -411,7 +418,6 @@ class CloudflareManager(private val context: Context) {
             }
             override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
                 if (state == PeerConnection.PeerConnectionState.DISCONNECTED || state == PeerConnection.PeerConnectionState.FAILED) {
-                    // Never restore a held PTT across a network interruption.
                     launchActive { fail(this@Session, "Connexion audio interrompue") }
                 }
             }
@@ -436,8 +442,6 @@ class CloudflareManager(private val context: Context) {
                     val next = Regex("^a=candidate:.*$", RegexOption.MULTILINE)
                         .findAll(pc.localDescription?.description.orEmpty()).joinToString("\n") { it.value }
                     if (next != candidates) { candidates = next; changedAt = android.os.SystemClock.elapsedRealtime() }
-                    // A working TURN allocation is enough once candidate discovery
-                    // settles; unused alternate URLs must not delay the connection.
                     if (Regex("\\btyp relay(?:\\s|$)").containsMatchIn(candidates) &&
                         android.os.SystemClock.elapsedRealtime() - changedAt >= 350) break
                     delay(50)
@@ -472,7 +476,6 @@ class CloudflareManager(private val context: Context) {
                     val collision = list.count { it.isSpeaking } + (if (isPttActive) 1 else 0) >= 2
                     if (collision != _collision.value) {
                         _collision.value = collision
-                        // Collision is indicated visually; squelch stays a quiet local effect.
                     }
                 }
             }
@@ -493,6 +496,72 @@ class CloudflareManager(private val context: Context) {
             previousMode?.let { if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) audioManager.mode = it }
         }
     }
+
+    private fun computeHfStaticGain(volume: Float, mutedByTx: Boolean): Float {
+        if (mutedByTx || volume <= 0f) return 0f
+        return (volume * 0.70f).coerceIn(0.25f, 0.95f)
+    }
+
+    private fun startHfStaticSound() {
+        if (hfStaticAudioTrack != null) return
+        try {
+            val sampleRate = 44100
+            val numSamples = sampleRate * 4
+            val samples = ShortArray(numSamples)
+            var lastOut = 0.0
+            for (i in 0 until numSamples) {
+                val white = Random.nextDouble() * 2.0 - 1.0
+                lastOut = (lastOut + 0.08 * white) / 1.08
+                val crackle = if (Random.nextDouble() < 0.004) (Random.nextDouble() * 2.0 - 1.0) * 0.95 else 0.0
+                val mixed = (lastOut * 2.8 + white * 0.45 + crackle).coerceIn(-1.0, 1.0)
+                samples[i] = (mixed * Short.MAX_VALUE).toInt().toShort()
+            }
+
+            val bufferSize = AndroidAudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+
+            val audioTrack = AndroidAudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(bufferSize, samples.size * 2))
+                .setTransferMode(AndroidAudioTrack.MODE_STATIC)
+                .build()
+
+            audioTrack.write(samples, 0, samples.size)
+            audioTrack.setLoopPoints(0, numSamples, -1)
+            audioTrack.setVolume(computeHfStaticGain(_volume.value, _isTransmitting.value))
+            audioTrack.play()
+
+            hfStaticAudioTrack = audioTrack
+        } catch (e: Exception) {
+            android.util.Log.w("CloudflareRadio", "Erreur souffle statique HF: ${e.message}")
+        }
+    }
+
+    private fun stopHfStaticSound() {
+        hfStaticAudioTrack?.let {
+            try {
+                it.stop()
+                it.release()
+            } catch (_: Exception) { }
+        }
+        hfStaticAudioTrack = null
+    }
+
     private fun playCollisionSound() {
         if (collisionAndroidAudioTrack != null) return
 
