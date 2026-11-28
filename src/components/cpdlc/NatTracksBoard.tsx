@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { GripVertical, Plane, Plus, RotateCcw } from 'lucide-react';
+import { ArrowRight, GripVertical, Plane, Plus, RotateCcw, X } from 'lucide-react';
 import type { StripData } from '@/components/FlightStrip';
 
 export type NatCourse = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
@@ -40,37 +40,41 @@ interface FlightPlacement {
   selcal?: string;
 }
 
-const COURSE_THEME: Record<NatCourse, { rowBg: string; border: string; badge: string; text: string }> = {
+const COURSE_THEME: Record<NatCourse, { rowBg: string; border: string; badge: string; text: string; stripAccent: string }> = {
   NORTH: {
     rowBg: 'bg-sky-950/55',
     border: 'border-sky-700/60',
     badge: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
     text: 'text-sky-100',
+    stripAccent: 'border-l-sky-400',
   },
   SOUTH: {
     rowBg: 'bg-fuchsia-950/50',
     border: 'border-fuchsia-700/60',
     badge: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/50',
     text: 'text-fuchsia-100',
+    stripAccent: 'border-l-fuchsia-400',
   },
   EAST: {
     rowBg: 'bg-amber-950/50',
     border: 'border-amber-700/60',
     badge: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
     text: 'text-amber-100',
+    stripAccent: 'border-l-amber-400',
   },
   WEST: {
     rowBg: 'bg-emerald-950/50',
     border: 'border-emerald-700/60',
     badge: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
     text: 'text-emerald-100',
+    stripAccent: 'border-l-emerald-400',
   },
 };
 
 function formatAltitude(raw?: string | null): string {
-  if (!raw) return '---';
+  if (!raw) return '';
   const clean = String(raw).trim().toUpperCase();
-  if (!clean) return '---';
+  if (!clean) return '';
   if (clean.startsWith('FL') || clean.startsWith('A')) return clean;
   const num = Number(clean);
   if (!Number.isNaN(num)) {
@@ -78,6 +82,13 @@ function formatAltitude(raw?: string | null): string {
     if (num >= 100 && num < 1000) return 'FL' + num;
   }
   return clean;
+}
+
+function formatSelcal(raw?: string | null): string {
+  if (!raw) return '';
+  const letters = String(raw).toUpperCase().replace(/[^A-S]/g, '').slice(0, 4);
+  if (letters.length === 4) return letters.slice(0, 2) + '-' + letters.slice(2, 4);
+  return letters;
 }
 
 function extractSelcalFromStrip(strip?: StripData): string | undefined {
@@ -110,6 +121,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
   const [dragOverCell, setDragOverCell] = useState<string | null>(null);
   const [pickerTarget, setPickerTarget] = useState<{ trackId: string; slot: SlotKey; label: string } | null>(null);
   const [manualCallsign, setManualCallsign] = useState('');
+  const [editingStrip, setEditingStrip] = useState<{ callsign: string; selcal: string; fl: string } | null>(null);
   const [tmi, setTmi] = useState(() => {
     const now = new Date();
     const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 0));
@@ -168,19 +180,19 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
       if (!cs) continue;
       map[cs] = {
         callsign: cs,
-        fl: formatAltitude(s.strip_fl || s.niveau_croisiere || map[cs]?.fl),
+        fl: formatAltitude(s.strip_fl || s.niveau_croisiere) || map[cs]?.fl || '',
         selcal: extractSelcalFromStrip(s) || map[cs]?.selcal,
         route: s.strip_route || s.route_ifr || map[cs]?.route,
         strip: s,
       };
     }
     for (const cs of Object.keys(cpdlcSelcalMap)) {
-      if (!map[cs]) map[cs] = { callsign: cs, fl: '---' };
+      if (!map[cs]) map[cs] = { callsign: cs, fl: '' };
       map[cs].selcal = cpdlcSelcalMap[cs];
     }
     for (const cs of Object.keys(cpdlcFlMap)) {
       if (!map[cs]) map[cs] = { callsign: cs, fl: cpdlcFlMap[cs] };
-      else if (map[cs].fl === '---') map[cs].fl = cpdlcFlMap[cs];
+      else if (!map[cs].fl) map[cs].fl = cpdlcFlMap[cs];
     }
     return map;
   }, [strips, activeFlights, cpdlcSelcalMap, cpdlcFlMap]);
@@ -201,12 +213,29 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
       [clean]: {
         trackId,
         slot,
-        fl: meta?.fl && meta.fl !== '---' ? meta.fl : prev[clean]?.fl,
-        selcal: meta?.selcal || prev[clean]?.selcal,
+        fl: prev[clean]?.fl || meta?.fl || undefined,
+        selcal: prev[clean]?.selcal || meta?.selcal || undefined,
       },
     }));
     setPickerTarget(null);
     setManualCallsign('');
+  }
+
+  function saveMiniStripEdits(callsign: string, selcalInput: string, flInput: string) {
+    const formattedSc = formatSelcal(selcalInput);
+    const formattedFl = formatAltitude(flInput);
+    setPlacements(prev => {
+      if (!prev[callsign]) return prev;
+      return {
+        ...prev,
+        [callsign]: {
+          ...prev[callsign],
+          selcal: formattedSc || undefined,
+          fl: formattedFl || undefined,
+        },
+      };
+    });
+    setEditingStrip(null);
   }
 
   function advanceFlight(callsign: string, track: NatTrackDef, currentSlot: SlotKey) {
@@ -257,16 +286,18 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
   }
 
   function renderCellFlights(track: NatTrackDef, slot: SlotKey, pointLabel: string) {
+    const theme = COURSE_THEME[track.course];
     const flights = Object.entries(placements).filter(
       ([, p]) => p.trackId === track.id && p.slot === slot,
     );
 
     return (
-      <div className="mt-1 flex min-h-[28px] flex-wrap items-center justify-center gap-1">
+      <div className="mt-1.5 flex w-full flex-col items-stretch gap-1">
         {flights.map(([cs, info]) => {
           const liveMeta = flightInfoByCallsign[cs];
-          const selcal = liveMeta?.selcal || info.selcal;
-          const fl = liveMeta?.fl && liveMeta.fl !== '---' ? liveMeta.fl : info.fl || '---';
+          const selcal = info.selcal || liveMeta?.selcal || '';
+          const fl = info.fl || liveMeta?.fl || '';
+          const displayCs = cs === '????' ? 'NO CALL' : cs;
 
           return (
             <div
@@ -277,45 +308,79 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
                 setDraggedCallsign(null);
                 setDragOverCell(null);
               }}
-              title="Glisser-déposer vers un autre point ou vers la file d'attente"
-              className="inline-flex cursor-grab items-center gap-1.5 rounded border border-cyan-400/50 bg-slate-950/95 px-2 py-0.5 font-mono text-[11px] text-white shadow-md active:cursor-grabbing"
+              onClick={() => setEditingStrip({ callsign: cs, selcal, fl })}
+              title="Glisser pour déplacer · Cliquer pour éditer SELCAL / Altitude"
+              className={[
+                'group/strip flex w-full cursor-grab items-center justify-between gap-1.5 rounded-md border border-slate-700/90 border-l-[3px] bg-slate-950/95 px-1.5 py-1 font-mono text-[11px] shadow-sm transition hover:border-cyan-400/70 hover:bg-slate-900 active:cursor-grabbing',
+                theme.stripAccent,
+              ].join(' ')}
             >
-              <GripVertical size={10} className="text-slate-500 shrink-0" />
-              <span className="font-extrabold tracking-wide text-white">{cs}</span>
-              {selcal && (
-                <span className="rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300 border border-amber-400/30">
-                  {selcal}
-                </span>
-              )}
-              <span className="text-[10px] font-semibold text-cyan-300">{fl}</span>
-              {slot !== 'P4' && (
-                <button
-                  type="button"
-                  onClick={() => advanceFlight(cs, track, slot)}
-                  title="Avancer au point suivant"
-                  className="rounded px-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
+              {/* Gauche : poignée + Callsign */}
+              <div className="flex min-w-0 items-center gap-1">
+                <GripVertical size={11} className="shrink-0 text-slate-600 group-hover/strip:text-slate-400" />
+                <span className="truncate font-black tracking-wide text-white">{displayCs}</span>
+              </div>
+
+              {/* Droite : SELCAL + Altitude + Actions hover */}
+              <div className="flex shrink-0 items-center gap-1">
+                <span
+                  className={
+                    selcal
+                      ? 'rounded border border-amber-400/40 bg-amber-500/15 px-1 py-0.2 text-[9px] font-bold tracking-wider text-amber-300'
+                      : 'rounded border border-slate-800 bg-slate-900/80 px-1 py-0.2 text-[9px] text-slate-500'
+                  }
                 >
-                  →
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => removeFlight(cs)}
-                title="Renvoyer dans la file d'attente"
-                className="rounded px-0.5 text-[10px] text-slate-400 hover:text-red-300"
-              >
-                ×
-              </button>
+                  {selcal || 'SELCAL'}
+                </span>
+
+                <span
+                  className={
+                    fl
+                      ? 'min-w-[38px] text-right text-[10px] font-bold text-cyan-300'
+                      : 'min-w-[38px] text-right text-[10px] text-slate-500'
+                  }
+                >
+                  {fl || 'FL---'}
+                </span>
+
+                <div className="ml-0.5 flex items-center gap-0.5 opacity-40 transition-opacity group-hover/strip:opacity-100">
+                  {slot !== 'P4' && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        advanceFlight(cs, track, slot);
+                      }}
+                      title="Avancer au point suivant"
+                      className="rounded p-0.5 text-emerald-400 hover:bg-emerald-500/20"
+                    >
+                      <ArrowRight size={11} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      removeFlight(cs);
+                    }}
+                    title="Retirer de la Track"
+                    className="rounded p-0.5 text-slate-400 hover:bg-red-500/20 hover:text-red-300"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              </div>
             </div>
           );
         })}
+
         <button
           type="button"
           onClick={() => setPickerTarget({ trackId: track.id, slot, label: track.name + ' · ' + pointLabel })}
           title={'Placer un vol sur ' + track.name + ' (' + pointLabel + ')'}
-          className="inline-flex h-5 w-5 items-center justify-center rounded border border-white/15 bg-black/30 text-white/50 transition hover:border-white/50 hover:text-white"
+          className="mx-auto mt-0.5 inline-flex h-4 w-6 items-center justify-center rounded border border-white/10 bg-black/25 text-white/35 transition hover:border-white/40 hover:bg-white/10 hover:text-white"
         >
-          <Plus size={11} />
+          <Plus size={10} />
         </button>
       </div>
     );
@@ -363,11 +428,11 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table className="w-full min-w-[680px] border-collapse font-mono text-xs">
+          <table className="w-full min-w-[740px] border-collapse font-mono text-xs">
             <thead className="sticky top-0 z-10 bg-slate-900 text-[11px] tracking-wider text-slate-300 shadow-sm">
               <tr>
-                <th className="w-[15%] border border-slate-700/80 px-2 py-2 text-left font-bold">TRACK NAMES</th>
-                <th className="w-[13%] border border-slate-700/80 px-2 py-2 text-center font-bold">TRACK COURSE</th>
+                <th className="w-[14%] border border-slate-700/80 px-2 py-2 text-left font-bold">TRACK NAMES</th>
+                <th className="w-[14%] border border-slate-700/80 px-2 py-2 text-center font-bold">TRACK COURSE</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P1</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P2</th>
                 <th className="w-[18%] border border-slate-700/80 px-2 py-2 text-center font-bold">P3</th>
@@ -447,6 +512,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         </div>
       </div>
 
+      {/* File d'attente océanique */}
       <div
         onDragOver={e => {
           e.preventDefault();
@@ -481,7 +547,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
               const cs = strip.numero_vol.toUpperCase().trim();
               const meta = flightInfoByCallsign[cs];
               const selcal = meta?.selcal;
-              const fl = meta?.fl || '---';
+              const fl = meta?.fl;
 
               return (
                 <div
@@ -492,16 +558,16 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
                     setDraggedCallsign(null);
                     setDragOverCell(null);
                   }}
-                  className="inline-flex cursor-grab items-center gap-2 rounded-lg border border-sky-500/40 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white shadow hover:border-cyan-400 active:cursor-grabbing"
+                  className="inline-flex cursor-grab items-center gap-2 rounded-lg border border-sky-500/40 border-l-[3px] border-l-cyan-400 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white shadow hover:border-cyan-400 active:cursor-grabbing"
                 >
                   <GripVertical size={13} className="text-slate-500" />
-                  <span className="font-extrabold tracking-wide text-white">{cs}</span>
+                  <span className="font-black tracking-wide text-white">{cs === '????' ? 'NO CALL' : cs}</span>
                   {selcal && (
                     <span className="rounded border border-amber-400/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                       {selcal}
                     </span>
                   )}
-                  <span className="text-xs font-semibold text-cyan-300">{fl}</span>
+                  <span className="text-xs font-semibold text-cyan-300">{fl || 'FL---'}</span>
                   {strip.aeroport_depart && strip.aeroport_arrivee && (
                     <span className="text-[10px] text-slate-400">
                       {strip.aeroport_depart}→{strip.aeroport_arrivee}
@@ -514,6 +580,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
         )}
       </div>
 
+      {/* Modal d'ajout sur un point */}
       {pickerTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setPickerTarget(null)}>
           <div
@@ -523,7 +590,7 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
             <div className="mb-3 flex items-center justify-between">
               <span className="font-mono text-xs font-bold text-cyan-300">{pickerTarget.label}</span>
               <button type="button" onClick={() => setPickerTarget(null)} className="text-slate-400 hover:text-white">
-                ×
+                <X size={15} />
               </button>
             </div>
 
@@ -566,6 +633,77 @@ export default function NatTracksBoard({ strips = [], activeFlights = [] }: NatT
               >
                 OK
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal d'édition rapide SELCAL & Altitude au clic sur un mini-strip */}
+      {editingStrip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setEditingStrip(null)}>
+          <div
+            className="w-full max-w-xs rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-mono text-xs font-black tracking-wide text-white">
+                MINI-STRIP · {editingStrip.callsign}
+              </span>
+              <button type="button" onClick={() => setEditingStrip(null)} className="text-slate-400 hover:text-white">
+                <X size={15} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                saveMiniStripEdits(editingStrip.callsign, editingStrip.selcal, editingStrip.fl);
+              }}
+              className="space-y-3 font-mono text-xs"
+            >
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-wider text-slate-400">
+                  Code SELCAL (4 lettres)
+                </label>
+                <input
+                  type="text"
+                  maxLength={5}
+                  placeholder="SE-PC"
+                  value={editingStrip.selcal}
+                  onChange={e => setEditingStrip({ ...editingStrip, selcal: e.target.value.toUpperCase() })}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-amber-300 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-wider text-slate-400">
+                  Niveau de vol (FL)
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="FL360"
+                  value={editingStrip.fl}
+                  onChange={e => setEditingStrip({ ...editingStrip, fl: e.target.value.toUpperCase() })}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-cyan-300 focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingStrip(null)}
+                  className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-500"
+                >
+                  Enregistrer
+                </button>
+              </div>
             </form>
           </div>
         </div>
