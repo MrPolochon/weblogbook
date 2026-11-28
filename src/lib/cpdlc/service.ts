@@ -2,7 +2,7 @@ import type { createAdminClient } from '@/lib/supabase/admin';
 import { CODES_OACI_VALIDES } from '@/lib/aeroports-ptfs';
 import { lookupRadioFrequency } from '@/lib/radio-directory';
 import { fetchAtisBot, type BotOverviewResponse } from '@/lib/atis-bot-api';
-import { ACTIVE_PLANS, airportCode, clearanceText, coversAirport, CpdlcError, departureRequestText, displayText, requiredText, routeStation, stationCode, uuid, validateInit } from './policy';
+import { ACTIVE_PLANS, airportCode, clearanceText, coversAirport, CpdlcError, departureRequestText, displayText, OCEANIC_STATIONS, requiredText, routeStation, stationCode, uuid, validateInit } from './policy';
 import type { CpdlcInbox, CpdlcMessage, CpdlcStation } from './types';
 import { requestWeather } from './weather';
 
@@ -15,6 +15,11 @@ const PLAN_FIELDS = 'id,numero_vol,pilote_id,copilote_id,statut';
 function isOperationalAtcInstruction(body: string): boolean {
   const upperBody = body.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
   return /^(OCEANIC CLEARANCE\b|CLEARED\b|CLIMB\b|DESCEND\b|MAINTAIN\b|FLY HEADING\b|TURN\b|PROCEED\b|DIRECT\b|SQUAWK\b|CONTACT\b|MONITOR\b|REPORT\b|CROSS\b|REDUCE SPEED\b|INCREASE SPEED\b)/.test(upperBody);
+}
+
+function isAtcStationTarget(to: string): boolean {
+  const base = to.split('_')[0];
+  return CODES_OACI_VALIDES.has(to) || CODES_OACI_VALIDES.has(base) || OCEANIC_STATIONS.has(to) || OCEANIC_STATIONS.has(base);
 }
 
 function checked(error: { message?: string; code?: string } | null) {
@@ -52,12 +57,16 @@ async function assertCallsign(_admin: Admin, _plan: Plan, callsign: unknown): Pr
   return code;
 }
 async function frequencyFallback(admin: Admin, airport: string, target: CpdlcStation | null): Promise<string> {
+  const baseAirport = airport.split('_')[0];
+  if (OCEANIC_STATIONS.has(baseAirport)) {
+    return 'HF GUARD 136.750 MHz';
+  }
   if (target) {
     const frequency = await lookupRadioFrequency(admin, target.code, target.position);
     if (frequency) return frequency;
   }
   for (const position of ['AFIS', 'Tower', 'Ground', 'APP', 'Center']) {
-    const frequency = await lookupRadioFrequency(admin, airport, position);
+    const frequency = await lookupRadioFrequency(admin, baseAirport, position);
     if (frequency) return frequency;
   }
   return 'PUBLISHED ADVISORY FREQUENCY';
@@ -82,7 +91,8 @@ async function recipientMessage(admin: Admin, context: Context, id: unknown): Pr
 }
 async function reconcile(admin: Admin, context: Context) {
   if (!context.stations.length) return;
-  const covered = context.station ? [...CODES_OACI_VALIDES].filter(code => coversAirport(context.station!, code)) : [];
+  const allCodes = [...CODES_OACI_VALIDES, ...OCEANIC_STATIONS];
+  const covered = context.station ? allCodes.filter(code => coversAirport(context.station!, code)) : [];
   if (context.station && !covered.length) return;
   const onlineIds = context.stations.map(session => session.session_id).join(',');
   let cursor: string | null = null;
@@ -261,7 +271,7 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
 
   const to = init ? (init.station || init.dep) : stationCode(requiredText(body.to, 'DESTINATION STATION', 16));
   const text = init ? departureRequestText(init) : requiredText(body.text, 'TEXT');
-  if (init || CODES_OACI_VALIDES.has(to)) {
+  if (init || isAtcStationTarget(to)) {
     const target = routeStation(context.stations, to, Boolean(init));
     const fallback = await frequencyFallback(admin, to, target);
     return apply(admin, context, 'send', { ...base, to_station: to, recipient_user_ids: target ? [target.user_id] : [], assigned_session_id: target?.session_id ?? null,
