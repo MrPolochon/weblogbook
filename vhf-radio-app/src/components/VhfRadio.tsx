@@ -37,6 +37,12 @@ interface ParticipantInfo {
   isSpeaking: boolean;
 }
 
+type HfStaticBed = {
+  context: AudioContext;
+  gain: GainNode;
+  source: AudioBufferSourceNode;
+};
+
 /* ───────────────── Constantes ──────────────────── */
 
 const PTT_STORAGE_KEY = 'vhf-ptt-key';
@@ -45,6 +51,64 @@ const AUDIO_OUTPUT_KEY = 'vhf-audio-output';
 const DEFAULT_PTT = 'Space';
 const COLLISION_THRESHOLD = 0.01;
 const COLLISION_CHECK_MS = 300;
+const OCEANIC_HF_FREQUENCY = '136.750';
+
+/* ─────────────── Helpers Audio HF ──────────────── */
+
+function computeHfStaticGain(volume: number, mutedByTx = false): number {
+  if (mutedByTx || volume <= 0) return 0;
+  return Math.max(0.25, Math.min(0.95, volume * 0.75));
+}
+
+function createHfStaticBed(volume: number): HfStaticBed | null {
+  try {
+    const context = new AudioContext();
+    const durationSec = 4;
+    const sampleRate = context.sampleRate;
+    const frameCount = sampleRate * durationSec;
+    const buffer = context.createBuffer(1, frameCount, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    let lastOut = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.08 * white) / 1.08;
+      const crackle = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 0.95 : 0;
+      data[i] = Math.max(-1, Math.min(1, lastOut * 2.8 + white * 0.45 + crackle));
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+
+    const bandpass = context.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.value = 1350;
+    bandpass.Q.value = 0.7;
+
+    const gain = context.createGain();
+    gain.gain.value = computeHfStaticGain(volume);
+
+    source.connect(bandpass).connect(gain).connect(context.destination);
+    source.start();
+    void context.resume().catch(() => {});
+
+    return { context, gain, source };
+  } catch {
+    return null;
+  }
+}
+
+function stopHfStaticBed(bed: HfStaticBed | null) {
+  if (!bed) return;
+  try {
+    bed.gain.gain.value = 0;
+    bed.source.stop();
+    bed.source.disconnect();
+    bed.gain.disconnect();
+    void bed.context.close().catch(() => {});
+  } catch { /* ignore */ }
+}
 
 /* ─────────────── Helpers PTT ───────────────────── */
 
@@ -117,7 +181,8 @@ export default function VhfRadio({
   const playback = useRef(new RadioPlayback());
   const [volume, setVolume] = useState(1);
   const volumeRef = useRef(1);
-  const attachedAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const attachedAudioRef = useRef>(new Map());
+  const hfStaticRef = useRef<HfStaticBed | null>(null);
 
   /* ── PTT ── */
   const [pttKey, setPttKey] = useState(DEFAULT_PTT);
@@ -156,6 +221,9 @@ export default function VhfRadio({
     if (!room || room.state !== ConnectionState.Connected || !room.localParticipant.getTrackPublication(Track.Source.Microphone)) return;
     pttActiveRef.current = true;
     setIsTransmitting(true);
+    if (hfStaticRef.current) {
+      hfStaticRef.current.gain.gain.value = 0;
+    }
     try {
       const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
       if (micPub) await micPub.unmute();
@@ -166,6 +234,9 @@ export default function VhfRadio({
     if (!pttActiveRef.current) return;
     pttActiveRef.current = false;
     setIsTransmitting(false);
+    if (hfStaticRef.current) {
+      hfStaticRef.current.gain.gain.value = computeHfStaticGain(volumeRef.current, false);
+    }
     const room = roomRef.current;
     if (!room) return;
     try {
@@ -199,9 +270,6 @@ export default function VhfRadio({
     enumerate();
   }, []);
 
-  // Note: PTT is handled via keydown/keyup events in the renderer (see below).
-  // globalShortcut was removed because it cannot detect key release properly.
-
   /* ══════════════════════════════════════════════════
      Switch Active ⇄ Standby
      ══════════════════════════════════════════════════ */
@@ -223,6 +291,8 @@ export default function VhfRadio({
   const cleanupRoom = useCallback(() => {
     connectionGeneration.current++;
     pttActiveRef.current = false;
+    stopHfStaticBed(hfStaticRef.current);
+    hfStaticRef.current = null;
     if (collisionOscRef.current) {
       try { collisionOscRef.current.stop(); } catch { /* */ }
       collisionOscRef.current = null;
@@ -251,7 +321,6 @@ export default function VhfRadio({
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.access_token) return session.access_token;
-      // Try explicit refresh
       const { data: { session: refreshed } } = await supabase.auth.refreshSession();
       return refreshed?.access_token || null;
     } catch {
@@ -264,7 +333,6 @@ export default function VhfRadio({
     const roomName = frequencyToRoomName(freq);
     const body = JSON.stringify({ roomName, participantName: participantName || 'Inconnu' });
 
-    // First attempt with a fresh token
     let freshToken = await getFreshToken();
     if (!freshToken) freshToken = accessToken || null;
 
@@ -283,7 +351,6 @@ export default function VhfRadio({
 
     let res = await doFetch(freshToken);
 
-    // If 401, try refreshing the session and retry once
     if (res.status === 401) {
       console.warn('[VHF] Token expired, refreshing session...');
       const { data: { session: newSession } } = await supabase.auth.refreshSession();
@@ -314,6 +381,9 @@ export default function VhfRadio({
     async (freq: string) => {
       if (!isValidVhfFrequency(freq)) return;
       cleanupRoom();
+      if (freq.trim() === OCEANIC_HF_FREQUENCY) {
+        hfStaticRef.current = createHfStaticBed(volumeRef.current);
+      }
       const generation = connectionGeneration.current;
       setConnectionError(null);
       if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
@@ -325,7 +395,6 @@ export default function VhfRadio({
         if (generation !== connectionGeneration.current) return;
         if (!result) {
           setConnectionState('error');
-          // Auto-retry after 5 seconds
           retryTimerRef.current = setTimeout(() => {
             if (radioOnRef.current) {
               console.log('[VHF] Auto-retry connexion...');
@@ -356,7 +425,6 @@ export default function VhfRadio({
           if (state !== ConnectionState.Connected) { pttActiveRef.current = false; setIsTransmitting(false); }
           setConnectionState(state);
           if (state === 'disconnected') {
-            // Auto-retry on unexpected disconnect
             retryTimerRef.current = setTimeout(() => {
               if (radioOnRef.current) {
                 console.log('[VHF] Reconnexion après déconnexion...');
@@ -405,7 +473,6 @@ export default function VhfRadio({
         console.error('[VHF] Connection error:', err);
         setConnectionError(err instanceof Error ? err.message : 'Erreur de connexion Cloudflare');
         setConnectionState('error');
-        // Auto-retry after 5 seconds
         retryTimerRef.current = setTimeout(() => {
           if (radioOnRef.current) {
             prevActiveFreqRef.current = '';
@@ -433,6 +500,10 @@ export default function VhfRadio({
   useEffect(() => {
     if (!radioOn) {
       if (roomRef.current) cleanupRoom();
+      else {
+        stopHfStaticBed(hfStaticRef.current);
+        hfStaticRef.current = null;
+      }
       prevActiveFreqRef.current = '';
       return;
     }
@@ -440,7 +511,7 @@ export default function VhfRadio({
       prevActiveFreqRef.current = activeFreq;
       connectToFrequency(activeFreq);
     }
-  }, [radioOn, activeFreq]);
+  }, [radioOn, activeFreq, cleanupRoom, connectToFrequency]);
 
   /* Auto-ON for ATC/AFIS */
   useEffect(() => {
@@ -454,7 +525,7 @@ export default function VhfRadio({
       cleanupRoom();
       if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     };
-  }, []);
+  }, [cleanupRoom]);
 
   /* ── Keyboard PTT ── */
   useEffect(() => {
@@ -589,10 +660,11 @@ export default function VhfRadio({
 
   const isConnected = connectionState === 'connected';
   const isConnecting = connectionState === 'connecting';
+  const isOceanicHf = radioOn && activeFreq === OCEANIC_HF_FREQUENCY;
 
   return (
     <div className={`rounded-xl border bg-gradient-to-b from-slate-800 to-slate-900 shadow-lg overflow-hidden flex flex-col ${
-      !radioOn ? 'border-slate-700/50 opacity-60' : collision ? 'border-red-500/50' : 'border-slate-700'
+      !radioOn ? 'border-slate-700/50 opacity-60' : collision ? 'border-red-500/50' : isOceanicHf ? 'border-amber-500/50' : 'border-slate-700'
     }`}>
       {/* Header */}
       <div className={`flex items-center justify-between px-4 py-2 border-b ${
@@ -610,8 +682,10 @@ export default function VhfRadio({
           >
             <Power className="h-4 w-4" />
           </button>
-          <Radio className={`h-4 w-4 ${!radioOn ? 'text-slate-600' : collision ? 'text-red-400' : 'text-emerald-400'}`} />
-          <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">VHF COM1</span>
+          <Radio className={`h-4 w-4 ${!radioOn ? 'text-slate-600' : collision ? 'text-red-400' : isOceanicHf ? 'text-amber-400' : 'text-emerald-400'}`} />
+          <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            {isOceanicHf ? 'HF OCEANIC' : 'VHF COM1'}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
@@ -639,7 +713,8 @@ export default function VhfRadio({
               <div className="text-[9px] text-slate-500 uppercase tracking-widest mb-0.5">ACT</div>
               <div className={`font-mono text-2xl font-bold tracking-wider ${
                 !radioOn ? 'text-slate-600' :
-                collision ? 'text-red-400 animate-pulse' : 'text-emerald-300'
+                collision ? 'text-red-400 animate-pulse' :
+                isOceanicHf ? 'text-amber-300' : 'text-emerald-300'
               }`}>
                 {activeFreq}
               </div>
@@ -665,6 +740,13 @@ export default function VhfRadio({
               </div>
             </div>
           </div>
+
+          {isOceanicHf && !collision && (
+            <div className="flex items-center justify-center gap-1 mt-1.5">
+              <AlertTriangle className="h-3 w-3 text-amber-400" />
+              <span className="text-[10px] text-amber-400 font-semibold uppercase">IZO OCEANIC HF — SOUFFLE STATIQUE FORT</span>
+            </div>
+          )}
 
           {collision && (
             <div className="flex items-center justify-center gap-1 mt-1.5">
@@ -729,6 +811,8 @@ export default function VhfRadio({
         <input aria-label="Volume radio" type="range" min="0" max="2" step="0.05" value={volume} onChange={e => {
           const value = Number(e.target.value); volumeRef.current = value; setVolume(value);
           if (collisionGainRef.current) collisionGainRef.current.gain.value = 0.15 * value;
+          if (hfStaticRef.current) hfStaticRef.current.gain.gain.value = computeHfStaticGain(value, pttActiveRef.current);
+          void hfStaticRef.current?.context.resume().catch(() => {});
           attachedAudioRef.current.forEach(el => playback.current.setVolume(el, value));
           void playback.current.resume().catch(() => {});
         }} /><span>{Math.round(volume * 100)} %</span>
@@ -805,4 +889,3 @@ export default function VhfRadio({
     </div>
   );
 }
-
