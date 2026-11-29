@@ -142,11 +142,11 @@ export default function AtcCpdlcPanel() {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const inboxScroll = useRef(0);
+  const rightPane = useRef<HTMLDivElement>(null);
   const draftMessageId = useRef<string | null>(null);
   const requestId = useRef<string | null>(null);
   const requestContent = useRef<string | null>(null);
+
   const selected = messages.find(message => message.id === selectedId);
   const selectedRequestPending = Boolean(selected && ['SENT', 'STANDBY', 'TIMED_OUT'].includes(selected.status));
   const selectedRequestAnswered = selected?.kind === 'CLEARANCE' && !selectedRequestPending;
@@ -166,10 +166,13 @@ export default function AtcCpdlcPanel() {
   );
   const isIzocController = upper(myStation?.code ?? data?.station ?? '').startsWith('IZOC');
   const visibleMessages = (filter === 'unread' ? unread : messages).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const shell = dark ? 'bg-[#0b1220] text-slate-100 border-slate-700' : 'bg-white text-slate-900 border-slate-300';
+
+  const shell = dark ? 'bg-[#070d19] text-slate-100 border-slate-700/80' : 'bg-slate-50 text-slate-900 border-slate-300';
+  const sidebarBg = dark ? 'bg-[#0b1324] border-slate-800' : 'bg-white border-slate-200';
+  const cardBg = dark ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200';
   const muted = dark ? 'text-slate-400' : 'text-slate-600';
-  const field = cn('w-full rounded-lg border px-3 py-2 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-sky-500', dark ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300');
-  const button = cn('inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-40', dark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100');
+  const field = cn('w-full rounded-lg border px-3 py-2 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-sky-500', dark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900');
+  const button = cn('inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-40', dark ? 'border-slate-700 bg-slate-900/80 hover:bg-slate-800' : 'border-slate-300 bg-white hover:bg-slate-100');
 
   const sortedHandoverControllers = useMemo(() => {
     const myBaseIcao = upper(myStation?.code ?? data?.station ?? '').split('_')[0];
@@ -260,7 +263,7 @@ export default function AtcCpdlcPanel() {
   }, [open]);
 
   useEffect(() => {
-    if (content.current) content.current.scrollTop = selectedId || selectedAircraft || editor ? 0 : inboxScroll.current;
+    if (rightPane.current) rightPane.current.scrollTop = 0;
   }, [selectedId, selectedAircraft, editor]);
 
   useEffect(() => {
@@ -314,7 +317,6 @@ export default function AtcCpdlcPanel() {
   }
 
   function openMessage(message: CpdlcMessage) {
-    if (!selectedId && !selectedAircraft) inboxScroll.current = content.current?.scrollTop ?? 0;
     if (draftMessageId.current !== message.id) {
       draftMessageId.current = message.id;
       setClearance(emptyClearance);
@@ -330,7 +332,6 @@ export default function AtcCpdlcPanel() {
   }
 
   function openAircraftPanel(callsign: string) {
-    if (!selectedId && !selectedAircraft) inboxScroll.current = content.current?.scrollTop ?? 0;
     setSelectedId(null);
     setSelectedAircraft(callsign);
     const found = connectedAircraft.find(a => a.callsign === callsign);
@@ -390,7 +391,6 @@ export default function AtcCpdlcPanel() {
     setActionError('');
     try {
       if (!message.acknowledged) {
-        // service.ts envoie automatiquement LOGON ACCEPTED BY <STATION> + CURRENT DATA AUTHORITY sur ACK
         await act({ action: 'ack', message_id: message.id });
       } else {
         const sector = myStation ? stationLabel(myStation) : (data?.station ?? message.to_station);
@@ -420,7 +420,6 @@ export default function AtcCpdlcPanel() {
           client_request_id: crypto.randomUUID(),
         }).catch(() => {});
       }
-      // service.ts envoie automatiquement NEXT DATA AUTHORITY + CURRENT DATA AUTHORITY au pilote
       await submit({
         action: 'transfer',
         message_id: message.id,
@@ -518,19 +517,46 @@ export default function AtcCpdlcPanel() {
   function startEditor(next: Editor, presetRecipient = '') {
     requestId.current = crypto.randomUUID(); requestContent.current = null; setActionError(''); setEditor(next);
     if (next === 'compose') {
-      if (!selectedId && !selectedAircraft) inboxScroll.current = content.current?.scrollTop ?? 0;
       setRecipient(presetRecipient);
       setReplyText('');
     }
   }
 
-  function statusTone(message: CpdlcMessage) {
-    const blinking = message.incoming && !message.acknowledged && ['UNABLE', 'STANDBY'].includes(message.status);
-    return cn('border-b border-slate-500/15', blinking && 'animate-pulse motion-reduce:animate-none',
-      message.status === 'UNABLE' ? dark ? 'bg-red-950/60 text-red-200' : 'bg-red-100 text-red-900'
-        : message.status === 'STANDBY' ? dark ? 'bg-blue-900/50 text-blue-100' : 'bg-blue-100 text-blue-900'
-          : (message.status === 'WILCO' || message.status === 'PILOT_RECEIVED') ? dark ? 'bg-emerald-950/50 text-emerald-200' : 'bg-emerald-100 text-emerald-900'
-            : selectedId === message.id ? dark ? 'bg-slate-800' : 'bg-slate-100' : '');
+  function messageCardStyle(message: CpdlcMessage) {
+    const isSelected = selectedId === message.id && !selectedAircraft;
+    const isUnread = message.incoming && !message.acknowledged;
+    const accent =
+      message.status === 'UNABLE' || message.status === 'REFUSED'
+        ? 'border-l-red-500'
+        : message.status === 'STANDBY'
+          ? 'border-l-blue-400'
+          : message.status === 'WILCO' || message.status === 'ROGER' || message.status === 'PILOT_RECEIVED'
+            ? 'border-l-emerald-400'
+            : isUnread
+              ? 'border-l-amber-400'
+              : 'border-l-slate-600';
+
+    const bg = isSelected
+      ? dark
+        ? 'bg-sky-500/15 border-sky-500/50'
+        : 'bg-sky-50 border-sky-400'
+      : isUnread
+        ? dark
+          ? 'bg-amber-500/5 border-slate-800 hover:bg-slate-800/80'
+          : 'bg-amber-50/70 border-amber-200 hover:bg-amber-50'
+        : dark
+          ? 'bg-slate-900/50 border-slate-800/80 hover:bg-slate-800/60'
+          : 'bg-white border-slate-200 hover:bg-slate-50';
+
+    return cn('w-full rounded-lg border border-l-[3px] p-2.5 text-left transition', accent, bg);
+  }
+
+  function statusBadgeTone(message: CpdlcMessage) {
+    if (message.status === 'UNABLE' || message.status === 'REFUSED') return 'bg-red-500/20 text-red-300 border-red-500/40';
+    if (message.status === 'STANDBY') return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
+    if (message.status === 'WILCO' || message.status === 'ROGER' || message.status === 'PILOT_RECEIVED') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+    if (message.incoming && !message.acknowledged) return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    return dark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-300';
   }
 
   const needsValue = !['UNABLE', 'STANDBY'].includes(enroute.directive);
@@ -540,9 +566,10 @@ export default function AtcCpdlcPanel() {
   const chosenHandoverStation = onlineControllers.find(s => s.session_id === handoverSessionId);
   const selectedAircraftObj = connectedAircraft.find(a => a.callsign === selectedAircraft);
   const oceanicTargetCallsign = selected?.from_station ?? selectedAircraft ?? '';
+  const hasRightContent = Boolean(editor || selectedAircraft || selected);
 
   const renderEnrouteForm = (onSubmitSuccess: () => void) => (
-    <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
+    <form className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-500/5 p-4" onSubmit={event => {
       event.preventDefault();
       if (needsValue && !enroute.value.trim()) {
         setActionError('ENTER THE CLEARANCE VALUE');
@@ -551,8 +578,8 @@ export default function AtcCpdlcPanel() {
       setActionError('');
       onSubmitSuccess();
     }}>
-      <p className="text-xs font-bold uppercase tracking-wider text-sky-400">ENROUTE ATC CLEARANCE</p>
-      <label className="block space-y-1 text-xs font-semibold">DIRECTIVE / ACTION
+      <p className="text-[11px] font-bold uppercase tracking-wider text-sky-400">ENROUTE ATC CLEARANCE</p>
+      <label className="block space-y-1 text-[11px] font-semibold">DIRECTIVE / ACTION
         <select className={field} value={enroute.directive} onChange={event => setEnroute({ ...enroute, directive: event.target.value as EnrouteDirective })}>
           <option value="CLEARED CLIMB TO">CLEARED CLIMB TO</option>
           <option value="CLEARED DESCEND TO">CLEARED DESCEND TO</option>
@@ -566,384 +593,647 @@ export default function AtcCpdlcPanel() {
           <option value="STANDBY">STANDBY</option>
         </select>
       </label>
-      {needsValue && <label className="block space-y-1 text-xs font-semibold">LEVEL / WAYPOINT / SPEED / HEADING
+      {needsValue && <label className="block space-y-1 text-[11px] font-semibold">LEVEL / WAYPOINT / SPEED / HEADING
         <input autoFocus required maxLength={30} className={field} value={enroute.value} onChange={event => setEnroute({ ...enroute, value: upper(event.target.value) })} placeholder="FL350 / MAKEL / 280 KT / 270" />
       </label>}
-      <label className="block space-y-1 text-xs font-semibold">RESTRICTION / CONDITION (OPTIONAL)
+      <label className="block space-y-1 text-[11px] font-semibold">RESTRICTION / CONDITION (OPTIONAL)
         <input maxLength={80} className={field} value={enroute.restriction} onChange={event => setEnroute({ ...enroute, restriction: upper(event.target.value) })} placeholder="REPORT REACHING / DUE TRAFFIC" />
       </label>
-      <label className="block space-y-1 text-xs font-semibold">ADDITIONAL FREE TEXT (OPTIONAL)
+      <label className="block space-y-1 text-[11px] font-semibold">ADDITIONAL FREE TEXT (OPTIONAL)
         <textarea className={field} rows={2} maxLength={400} value={enroute.text} onChange={event => setEnroute({ ...enroute, text: upper(event.target.value) })} />
       </label>
-      <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW CLEARANCE <ArrowRight className="h-4 w-4" /></button>
+      <button type="submit" className={cn(button, 'w-full border-sky-500 bg-sky-600 text-white hover:bg-sky-500')}>REVIEW CLEARANCE <ArrowRight className="h-3.5 w-3.5" /></button>
     </form>
   );
 
-  const dialog = open && typeof document !== 'undefined' ? createPortal(<div className="fixed inset-0 z-[120]">
-    <button className="absolute inset-0 bg-black/30" tabIndex={-1} aria-label="Close CPDLC panel" onClick={() => setOpen(false)} />
-    <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="atc-cpdlc-title" className={cn('absolute inset-y-0 right-0 flex w-[540px] max-w-full flex-col border-l shadow-2xl outline-none', shell)}>
-      <header className="flex shrink-0 items-center gap-3 border-b border-slate-500/20 p-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500"><MessageSquare className="h-5 w-5" /></div>
-        <div className="min-w-0 flex-1"><h2 id="atc-cpdlc-title" className="font-bold tracking-wide">CPDLC <span className={cn('ml-2 text-sm font-mono', muted)}>{myStation ? stationLabel(myStation) : data?.station ?? 'ATC'}</span></h2><p className={cn('text-xs', muted)}>{connectedAircraft.length} LOGGED · {unread.length} UNREAD</p></div>
-        <button onClick={() => void refresh()} className={button} title="Refresh messages" aria-label="Refresh messages" disabled={loading}><RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /></button>
-        <button onClick={() => setOpen(false)} className={button} aria-label="Close CPDLC panel"><X className="h-4 w-4" /></button>
+  const dialog = open && typeof document !== 'undefined' ? createPortal(<div className="fixed inset-0 z-[120] flex justify-end">
+    <button className="absolute inset-0 bg-black/45 backdrop-blur-[1px]" tabIndex={-1} aria-label="Close CPDLC panel" onClick={() => setOpen(false)} />
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="atc-cpdlc-title"
+      className={cn('relative z-10 flex h-full w-[880px] max-w-[96vw] flex-col border-l shadow-2xl outline-none', shell)}
+    >
+      {/* En-tête console ATC */}
+      <header className={cn('flex shrink-0 items-center gap-3 border-b px-4 py-3', dark ? 'border-slate-800 bg-[#0b1324]' : 'border-slate-200 bg-white')}>
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/15 text-sky-400">
+          <MessageSquare className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="atc-cpdlc-title" className="font-mono text-sm font-black tracking-wider">CPDLC CONSOLE</h2>
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {myStation ? stationLabel(myStation) : data?.station ?? 'ATC'}
+            </span>
+          </div>
+          <p className={cn('mt-0.5 font-mono text-[11px]', muted)}>
+            {connectedAircraft.length} LOGGED · {unread.length} UNREAD · {messages.length} TOTAL
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!data?.available || busy}
+            onClick={() => startEditor('compose')}
+            className={cn(button, 'border-sky-500/50 bg-sky-600 text-white hover:bg-sky-500')}
+          >
+            <Send className="h-3.5 w-3.5" /> NEW
+          </button>
+          <button onClick={() => void refresh()} className={button} title="Refresh messages" aria-label="Refresh messages" disabled={loading}>
+            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+          </button>
+          <button onClick={() => setOpen(false)} className={button} aria-label="Close CPDLC panel">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </header>
-      {(error || actionError) && <p role="alert" className="border-b border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-500">{actionError || error}</p>}
-      {alarm.blocked && <button className="m-3 flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-black" onClick={() => void alarm.enable()}><Volume2 className="h-4 w-4" /> ENABLE MESSAGE SOUND</button>}
-      <div ref={content} className="min-h-0 flex-1 overflow-y-auto">
-        {editor ? <div className="space-y-4 p-4">
-          <button className={button} disabled={busy} onClick={() => { setEditor(null); setActionError(''); }}><ArrowLeft className="h-4 w-4" /> BACK</button>
-          <h3 className="font-semibold">
-            {editor === 'compose'
-              ? `MESSAGE TO ${recipient || 'AIRCRAFT'}`
-              : editor === 'transfer' || editor === 'aircraft_handover'
-                ? `TRANSFER / HANDOVER ${selectedAircraft || selected?.from_station || ''}`
-                : editor === 'aircraft_terminate'
-                  ? `END CPDLC — ${selectedAircraft ?? ''}`
-                  : editor === 'aircraft_selcal'
-                    ? `SELCAL CALL — ${selectedAircraft ?? ''}`
-                    : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
-                      ? `ORDER TO ${selectedAircraft ?? ''}`
-                      : editor === 'oceanic' || editor === 'oceanic_preview'
-                        ? `OCEANIC CLEARANCE — ${oceanicTargetCallsign}`
-                        : `REPLY TO ${selected?.from_station ?? ''}`}
-          </h3>
-          {editor === 'choice' && selected && <div className="space-y-4"><p className={cn('text-sm', muted)}>Select the clearance decision. No additional fields are required for refusal.</p><div className="grid grid-cols-2 gap-3"><button className="rounded-xl border border-emerald-500 bg-emerald-500/10 p-5 font-bold text-emerald-500" disabled={busy} onClick={() => setEditor('clearance')}>CLEAR <ChevronRight className="ml-1 inline h-4 w-4" /></button><button className="rounded-xl border border-red-500 bg-red-500/10 p-5 font-bold text-red-500" disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'REFUSED', client_request_id: requestId.current ?? crypto.randomUUID() })}>REFUSED</button></div></div>}
-          {editor === 'clearance' && <form className="space-y-4" onSubmit={event => {
-            event.preventDefault();
-            try { clearancePreview(clearance); }
-            catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK THE CLEARANCE FIELDS'); return; }
-            setActionError(''); setEditor('preview');
-          }}>
-            <label className="block space-y-1 text-xs font-semibold">CLEARED TO (AIRPORT)<input autoFocus required pattern="[A-Za-z]{4}" maxLength={4} className={field} value={clearance.destination} onChange={event => setClearance({ ...clearance, destination: upper(event.target.value) })} placeholder="IRFD" /></label>
-            <label className="block space-y-1 text-xs font-semibold">SID / EXPECT VECTORS / DIRECT FIX<input required maxLength={80} className={field} value={clearance.departure} onChange={event => setClearance({ ...clearance, departure: upper(event.target.value) })} placeholder="EXPECT VECTORS" /></label>
-            <label className="block space-y-1 text-xs font-semibold">INITIAL ALTITUDE<input required pattern="([0-9]{1,5} FT|FL[0-9]{3})" maxLength={10} className={field} value={clearance.altitude} onChange={event => setClearance({ ...clearance, altitude: upper(event.target.value) })} placeholder="5000 FT OR FL050" /><span className={muted}>Enter feet followed by FT, or a three-digit flight level.</span></label>
-            <div className="grid grid-cols-2 gap-3"><label className="block space-y-1 text-xs font-semibold">SQUAWK<input required inputMode="numeric" pattern="[0-7]{4}" maxLength={4} className={field} value={clearance.squawk} onChange={event => setClearance({ ...clearance, squawk: event.target.value })} placeholder="2000" /></label><label className="block space-y-1 text-xs font-semibold">CONTACT FREQUENCY<input required inputMode="decimal" pattern="[0-9]{3}\.[0-9]{3}" maxLength={7} className={field} value={clearance.frequency} onChange={event => setClearance({ ...clearance, frequency: event.target.value.replace(',', '.') })} placeholder="124.850" /></label></div>
-            <label className="block space-y-1 text-xs font-semibold">ADDITIONAL FREE TEXT (OPTIONAL)<textarea className={field} rows={3} maxLength={500} value={clearance.text} onChange={event => setClearance({ ...clearance, text: upper(event.target.value) })} /></label>
-            <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW MESSAGE <ArrowRight className="h-4 w-4" /></button>
-          </form>}
-          {editor === 'preview' && selected && <div className="space-y-4"><p className={cn('text-xs', muted)}>CHECK THE CLEARANCE BEFORE SENDING</p><pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">{clearancePreview(clearance)}</pre><div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setEditor('clearance')}>EDIT</button><button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'CLEAR', clearance, client_request_id: requestId.current ?? crypto.randomUUID() })}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}</button></div></div>}
-          {editor === 'oceanic' && (selected || selectedAircraft) && <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
-            event.preventDefault();
-            try { oceanicClearanceText(oceanic); }
-            catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK OCEANIC FIELDS'); return; }
-            setActionError('');
-            setEditor('oceanic_preview');
-          }}>
-            <p className="text-xs font-bold uppercase tracking-wider text-sky-400">STRUCTURED OCEANIC CLEARANCE</p>
-            <div className="grid grid-cols-3 gap-3">
-              <label className="col-span-2 block space-y-1 text-xs font-semibold">CLEARED TRACK / ROUTE
-                <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="NAT TRACK A" />
-              </label>
-              <label className="block space-y-1 text-xs font-semibold">TMI
-                <input maxLength={4} className={field} value={oceanic.tmi ?? ''} onChange={e => setOceanic({ ...oceanic, tmi: upper(e.target.value) })} placeholder="332" />
-              </label>
+
+      {(error || actionError) && (
+        <p role="alert" className="shrink-0 border-b border-red-500/30 bg-red-500/10 px-4 py-2 font-mono text-xs text-red-400">
+          {actionError || error}
+        </p>
+      )}
+      {alarm.blocked && (
+        <button className="mx-4 mt-2 flex shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-black" onClick={() => void alarm.enable()}>
+          <Volume2 className="h-4 w-4" /> ENABLE MESSAGE SOUND
+        </button>
+      )}
+
+      {/* Corps double colonne */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[320px_1fr]">
+        {/* Colonne gauche : Vols logués + Liste des messages */}
+        <div className={cn('flex min-h-0 flex-col border-r', sidebarBg, hasRightContent ? 'hidden md:flex' : 'flex')}>
+          {/* Vols logués */}
+          <div className={cn('shrink-0 border-b p-3', dark ? 'border-slate-800' : 'border-slate-200')}>
+            <div className="mb-2 flex items-center justify-between font-mono text-[10px]">
+              <span className={cn('inline-flex items-center gap-1.5 font-bold uppercase tracking-wider', muted)}>
+                <Plane className="h-3 w-3 text-emerald-400" /> ACTIVE DATALINK ({connectedAircraft.length})
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1 text-xs font-semibold">OCEANIC ENTRY POINT
-                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="ENDER" />
-              </label>
-              <label className="block space-y-1 text-xs font-semibold">CROSSING TIME (UTC)
-                <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1730" />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1 text-xs font-semibold">CLEARED FLIGHT LEVEL
-                <input required pattern="FL[0-9]{3}" maxLength={5} className={field} value={oceanic.level} onChange={e => setOceanic({ ...oceanic, level: upper(e.target.value) })} placeholder="FL360" />
-              </label>
-              <label className="block space-y-1 text-xs font-semibold">CLEARED MACH NUMBER
-                <input required pattern="M0\.[0-9]{2}" maxLength={5} className={field} value={oceanic.mach} onChange={e => setOceanic({ ...oceanic, mach: upper(e.target.value).replace(',', '.') })} placeholder="M0.82" />
-              </label>
-            </div>
-            <label className="block space-y-1 text-xs font-semibold">SLOP OFFSET (STRATEGIC LATERAL OFFSET)
-              <select className={field} value={oceanic.slop ?? '0 NM'} onChange={e => setOceanic({ ...oceanic, slop: e.target.value })}>
-                <option value="0 NM">0 NM (CENTERLINE)</option>
-                <option value="1 NM RIGHT">1 NM RIGHT</option>
-                <option value="2 NM RIGHT">2 NM RIGHT</option>
-              </select>
-            </label>
-            <label className="block space-y-1 text-xs font-semibold">TIME / LEVEL RESTRICTION (OPTIONAL)
-              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS ENDER NOT BEFORE 1730Z" />
-            </label>
-            <label className="block space-y-1 text-xs font-semibold">ADDITIONAL NOTE (OPTIONAL)
-              <textarea className={field} rows={2} maxLength={400} value={oceanic.text ?? ''} onChange={e => setOceanic({ ...oceanic, text: upper(e.target.value) })} />
-            </label>
-            <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW OCEANIC CLEARANCE <ArrowRight className="h-4 w-4" /></button>
-          </form>}
-          {editor === 'oceanic_preview' && (selected || selectedAircraft) && <div className="space-y-4">
-            <p className={cn('text-xs', muted)}>CHECK THE OCEANIC CLEARANCE BEFORE SENDING</p>
-            <pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">
-              {oceanicClearanceText(oceanic)}
-            </pre>
-            <div className="flex gap-2">
-              <button className={button} disabled={busy} onClick={() => setEditor('oceanic')}>EDIT</button>
-              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => {
-                const text = oceanicClearanceText(oceanic);
-                if (selected) {
-                  void submit({
-                    action: 'respond',
-                    message_id: selected.id,
-                    response: 'FREE_TEXT',
-                    text,
-                    client_request_id: requestId.current ?? crypto.randomUUID(),
-                  });
-                } else if (selectedAircraft) {
-                  void submit({
-                    action: 'free_text',
-                    to: selectedAircraft,
-                    text,
-                    client_request_id: requestId.current ?? crypto.randomUUID(),
-                  });
-                }
-              }}>
-                <Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND OCEANIC CLEARANCE'}
-              </button>
-            </div>
-          </div>}
-          {editor === 'aircraft_selcal' && selectedAircraft && <form className="space-y-4 rounded-xl border border-amber-500/30 p-4" onSubmit={event => { event.preventDefault(); void sendSelcalSignal(selectedAircraft); }}>
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-400">HF SELECTIVE CALLING — {selectedAircraft}</p>
-            <label className="block space-y-1 text-xs font-semibold">AIRCRAFT SELCAL CODE (4 LETTERS A-S, NO I/N/O)
-              <input
-                autoFocus
-                required
-                maxLength={5}
-                className={field}
-                value={selcalInput}
-                onChange={e => { setSelcalInput(upper(e.target.value)); setActionError(''); }}
-                placeholder="AB-CD"
-              />
-              <span className={muted}>Triggers the official dual-tone chime on the pilot&apos;s radio at full volume.</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs font-semibold">
-              <input type="checkbox" checked={selcalCheck} onChange={e => setSelcalCheck(e.target.checked)} />
-              <span>SEND AS MANDATORY OCEANIC SELCAL CHECK</span>
-            </label>
-            <button disabled={busy || !selcalInput.trim()} className={cn(button, 'w-full bg-amber-500 text-black font-bold')}>
-              <BellRing className="h-4 w-4" /> {busy ? 'TRANSMITTING…' : 'TRANSMIT SELCAL TONES'}
-            </button>
-          </form>}
-          {editor === 'enroute' && selected && renderEnrouteForm(() => setEditor('enroute_preview'))}
-          {editor === 'enroute_preview' && selected && <div className="space-y-4">
-            <p className={cn('text-xs', muted)}>CHECK THE ENROUTE CLEARANCE BEFORE SENDING</p>
-            <pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">{enroutePreview(enroute)}</pre>
-            <div className="flex gap-2">
-              <button className={button} disabled={busy} onClick={() => setEditor('enroute')}>EDIT</button>
-              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'FREE_TEXT', text: enroutePreview(enroute), client_request_id: requestId.current ?? crypto.randomUUID() })}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}</button>
-            </div>
-          </div>}
-          {editor === 'aircraft_clearance' && selectedAircraft && renderEnrouteForm(() => setEditor('aircraft_clearance_preview'))}
-          {editor === 'aircraft_clearance_preview' && selectedAircraft && <div className="space-y-4">
-            <p className={cn('text-xs', muted)}>CHECK THE ORDER BEFORE SENDING TO {selectedAircraft}</p>
-            <pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">{enroutePreview(enroute)}</pre>
-            <div className="flex gap-2">
-              <button className={button} disabled={busy} onClick={() => setEditor('aircraft_clearance')}>EDIT</button>
-              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({ action: 'free_text', to: selectedAircraft, text: enroutePreview(enroute), client_request_id: requestId.current ?? crypto.randomUUID() })}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND ORDER'}</button>
-            </div>
-          </div>}
-          {editor === 'aircraft_handover' && selectedAircraft && <form className="space-y-4 rounded-xl border border-amber-500/30 p-4" onSubmit={event => { event.preventDefault(); void handoverAircraft(selectedAircraft); }}>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-400">SELECT NEXT CONTROLLER — {selectedAircraft}</p>
-              <span className={cn('text-[11px] font-mono', muted)}>{sortedHandoverControllers.length} ONLINE</span>
-            </div>
-            {sortedHandoverControllers.length === 0 ? (
-              <p className={cn('rounded-lg border border-slate-500/20 p-4 text-center text-xs', muted)}>NO OTHER ATC CONTROLLER IS CURRENTLY ONLINE.</p>
+            {connectedAircraft.length === 0 ? (
+              <p className={cn('font-mono text-[11px]', muted)}>Aucun vol connecté.</p>
             ) : (
-              <div className="space-y-2" role="radiogroup" aria-label="Online ATC controllers">
-                {sortedHandoverControllers.map(station => {
-                  const isSelected = handoverSessionId === station.session_id;
-                  const isRecommended = recommendedHandoverId === station.session_id;
-                  const label = stationLabel(station);
-                  return (
-                    <button
-                      key={station.session_id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => { setHandoverSessionId(station.session_id); setActionError(''); }}
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-xl border p-3 text-left transition',
-                        isSelected
-                          ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400'
-                          : dark
-                            ? 'border-slate-700 bg-slate-900/60 hover:border-slate-500'
-                            : 'border-slate-300 bg-slate-50 hover:border-slate-400',
-                      )}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className={cn('h-2.5 w-2.5 rounded-full', isSelected ? 'bg-amber-400' : 'bg-emerald-400')} />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-sm font-bold">{label}</span>
-                            {isRecommended && (
-                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-400">
-                                NEXT IN SEQUENCE
-                              </span>
-                            )}
-                          </div>
-                          <p className={cn('text-[11px]', muted)}>AIRPORT {upper(station.code)} · POSITION {upper(station.position)}</p>
-                        </div>
-                      </div>
-                      {isSelected && <Check className="h-4 w-4 text-amber-400" />}
-                    </button>
-                  );
-                })}
+              <div className="flex flex-wrap gap-1.5">
+                {connectedAircraft.map(ac => (
+                  <button
+                    key={ac.callsign}
+                    type="button"
+                    disabled={!data?.available || busy}
+                    onClick={() => openAircraftPanel(ac.callsign)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] font-bold transition',
+                      selectedAircraft === ac.callsign
+                        ? 'border-emerald-400 bg-emerald-500/25 text-white ring-1 ring-emerald-400/50'
+                        : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20',
+                    )}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    <span>{ac.callsign}</span>
+                    {ac.selcal && <span className="rounded bg-amber-500/20 px-1 text-[9px] text-amber-300">{ac.selcal}</span>}
+                  </button>
+                ))}
               </div>
             )}
-            {chosenHandoverStation && (
-              <p className={cn('rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300')}>
-                Confirming handover of <strong>{selectedAircraft}</strong> from <strong>{myStation ? stationLabel(myStation) : data?.station ?? 'ATC'}</strong> to <strong>{stationLabel(chosenHandoverStation)}</strong>.
+          </div>
+
+          {/* Filtres */}
+          <div className={cn('flex shrink-0 items-center gap-1.5 border-b px-3 py-2', dark ? 'border-slate-800' : 'border-slate-200')}>
+            <button
+              type="button"
+              className={cn('flex-1 rounded-md px-2.5 py-1 font-mono text-[11px] font-bold transition', filter === 'all' ? 'bg-sky-600 text-white' : dark ? 'bg-slate-900 text-slate-400 hover:text-slate-200' : 'bg-slate-100 text-slate-600')}
+              onClick={() => setFilter('all')}
+            >
+              ALL ({messages.length})
+            </button>
+            <button
+              type="button"
+              className={cn('flex-1 rounded-md px-2.5 py-1 font-mono text-[11px] font-bold transition', filter === 'unread' ? 'bg-amber-500 text-black' : dark ? 'bg-slate-900 text-slate-400 hover:text-slate-200' : 'bg-slate-100 text-slate-600')}
+              onClick={() => setFilter('unread')}
+            >
+              UNREAD ({unread.length})
+            </button>
+          </div>
+
+          {/* Liste des messages */}
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
+            {visibleMessages.map(message => (
+              <div
+                key={message.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => openMessage(message)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMessage(message); } }}
+                className={messageCardStyle(message)}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-mono text-xs font-black tracking-wide">
+                      {message.incoming ? message.from_station : message.to_station}
+                    </span>
+                    <span className={cn('font-mono text-[10px]', muted)}>
+                      {message.incoming ? 'IN' : 'OUT'}
+                    </span>
+                  </div>
+                  <span className={cn('shrink-0 font-mono text-[10px]', muted)}>{time(message.created_at)}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="truncate font-mono text-[10px] font-semibold text-sky-400">
+                    {kindLabel(message)}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {message.incoming && !message.acknowledged && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={event => {
+                          event.stopPropagation();
+                          void act({ action: 'ack', message_id: message.id }).catch(reason => setActionError(reason instanceof Error ? reason.message : 'ACK FAILED'));
+                        }}
+                        className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200 hover:bg-amber-500/35"
+                      >
+                        {isLogonMessage(message) ? 'ACCEPT' : 'ACK'}
+                      </button>
+                    )}
+                    <span className={cn('rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold', statusBadgeTone(message))}>
+                      {message.status.replace('_', ' ')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {!visibleMessages.length && (
+              <p className={cn('px-3 py-10 text-center font-mono text-xs', muted)}>
+                {loading ? 'LOADING MESSAGES…' : data?.available === false ? 'CPDLC UNAVAILABLE' : 'NO MESSAGES'}
               </p>
             )}
-            <button disabled={busy || !chosenHandoverStation} className={cn(button, 'w-full bg-amber-600 text-white')}>
-              <Radio className="h-4 w-4" /> {busy ? 'TRANSFERRING…' : chosenHandoverStation ? `TRANSFER TO ${stationLabel(chosenHandoverStation)}` : 'SELECT A CONTROLLER'}
-            </button>
-          </form>}
-          {editor === 'aircraft_terminate' && selectedAircraft && (() => {
-            const cleanFreq = voiceFrequency.replace(',', '.').trim();
-            const isValidFreq = /^[0-9]{3}\.[0-9]{2,3}$/.test(cleanFreq);
-            return (
-              <form className="space-y-4 rounded-xl border border-red-500/30 p-4" onSubmit={event => { event.preventDefault(); void terminateCpdlcForAircraft(selectedAircraft); }}>
-                <p className="text-xs font-bold uppercase tracking-wider text-red-400">END CPDLC SERVICE — {selectedAircraft}</p>
-                <label className="block space-y-1 text-xs font-semibold">VOICE FREQUENCY TO CONTACT (VHF/HF) *
-                  <input
-                    autoFocus
-                    required
-                    inputMode="decimal"
-                    pattern="[0-9]{3}\.[0-9]{2,3}"
-                    maxLength={7}
-                    className={field}
-                    value={voiceFrequency}
-                    onChange={event => { setVoiceFrequency(event.target.value.replace(',', '.')); setActionError(''); }}
-                    placeholder={isIzocController ? '136.750' : '122.800'}
-                  />
-                  <span className={muted}>Mandatory: enter UNICOM (122.800), HF GUARD (136.750) or the next sector frequency.</span>
-                </label>
-                <label className="block space-y-1 text-xs font-semibold">REASON / NOTE (OPTIONAL)
-                  <input
-                    maxLength={80}
-                    className={field}
-                    value={terminateReason}
-                    onChange={event => setTerminateReason(upper(event.target.value))}
-                    placeholder="END OF ATC SERVICE"
-                  />
-                </label>
-                <pre className="whitespace-pre-wrap break-words rounded-xl border border-red-900/50 bg-[#050e18] p-3 font-mono text-xs leading-relaxed text-cyan-300">
-                  {`CPDLC SERVICE TERMINATED\nCONTACT ${cleanFreq || '___.___'} BY VOICE${terminateReason.trim() ? `\n${upper(terminateReason.trim())}` : ''}`}
-                </pre>
-                <button disabled={busy || !isValidFreq} className={cn(button, 'w-full bg-red-600 text-white')}>
-                  <PhoneOff className="h-4 w-4" /> {busy ? 'SENDING…' : 'TERMINATE CPDLC & LOGOFF'}
+          </div>
+        </div>
+
+        {/* Colonne droite : Zone de travail (Message / Avion / Éditeur) */}
+        <div ref={rightPane} className={cn('min-h-0 flex-1 overflow-y-auto p-4', !hasRightContent ? 'hidden md:flex md:items-center md:justify-center' : 'block')}>
+          {editor ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <button className={button} disabled={busy} onClick={() => { setEditor(null); setActionError(''); }}>
+                  <ArrowLeft className="h-3.5 w-3.5" /> BACK
                 </button>
-              </form>
-            );
-          })()}
-          {(editor === 'text' || editor === 'compose') && <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (editor === 'compose') void submit({ action: 'free_text', to: upper(recipient.trim()), text: replyText, client_request_id: requestId.current ?? crypto.randomUUID() }); else if (selected) void submit({ action: 'respond', message_id: selected.id, response: 'FREE_TEXT', text: replyText, client_request_id: requestId.current ?? crypto.randomUUID() }); }}>
-            {editor === 'compose' && <label className="block space-y-1 text-xs font-semibold">TO STATION / AIRCRAFT<input required className={field} value={recipient} maxLength={16} onChange={event => setRecipient(upper(event.target.value))} placeholder="IRFD / DLH324" /></label>}
-            <label className="block space-y-1 text-xs font-semibold">MESSAGE<textarea autoFocus required className={field} rows={6} maxLength={1000} value={replyText} onChange={event => setReplyText(upper(event.target.value))} /></label><button disabled={busy || !replyText.trim()} className={cn(button, 'w-full bg-sky-600 text-white')}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND MESSAGE'}</button>
-          </form>}
-          {editor === 'transfer' && selected && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void transferWithHandover(selected); }}><label className="block space-y-1 text-xs font-semibold">ONLINE CONTROLLER<select required className={field} value={transferSession} onChange={event => setTransferSession(event.target.value)}><option value="">SELECT A POSITION</option>{transferStations.map(station => <option key={station.session_id} value={station.session_id}>{stationLabel(station)}</option>)}</select></label><p className={cn('text-sm', muted)}>{transferStations.length ? 'The receiving controller will get the flight and the pilot will be automatically switched to the next authority.' : 'NO OTHER CONTROLLER COVERS THIS AIRPORT.'}</p><button disabled={busy || !transferSession} className={cn(button, 'w-full bg-sky-600 text-white')}>TRANSFER MESSAGE</button></form>}
-        </div> : selectedAircraft ? <section className="space-y-4 p-4" aria-label="Logged aircraft actions">
-          <button className={button} onClick={() => { setSelectedAircraft(null); setActionError(''); }}><ArrowLeft className="h-4 w-4" /> BACK TO INBOX</button>
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Plane className="h-5 w-5 text-emerald-400" />
-                <span className="font-mono text-base font-bold">{selectedAircraft}</span>
-                {selectedAircraftObj?.selcal && (
-                  <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                    SELCAL {selectedAircraftObj.selcal}
-                  </span>
-                )}
+                <span className="font-mono text-xs font-bold uppercase tracking-wider text-sky-400">
+                  {editor === 'compose'
+                    ? `NEW MESSAGE ${recipient ? `· ${recipient}` : ''}`
+                    : editor === 'transfer' || editor === 'aircraft_handover'
+                      ? `HANDOVER · ${selectedAircraft || selected?.from_station || ''}`
+                      : editor === 'aircraft_terminate'
+                        ? `END CPDLC · ${selectedAircraft ?? ''}`
+                        : editor === 'aircraft_selcal'
+                          ? `SELCAL · ${selectedAircraft ?? ''}`
+                          : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
+                            ? `ORDER · ${selectedAircraft ?? ''}`
+                            : editor === 'oceanic' || editor === 'oceanic_preview'
+                              ? `OCEANIC CLX · ${oceanicTargetCallsign}`
+                              : `REPLY · ${selected?.from_station ?? ''}`}
+                </span>
               </div>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-400">LOGGED ON</span>
-            </div>
-            <p className={cn('mt-2 text-xs', muted)}>Select an ATC instruction to send directly to {selectedAircraft}&apos;s DCDU.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button type="button" disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => { setEnroute(emptyEnroute); startEditor('aircraft_clearance'); }}>
-                <Send className="h-4 w-4" /> ORDER
-              </button>
-              {isIzocController ? (
-                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-cyan-500 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25')} onClick={() => { setOceanic({ ...emptyOceanic, flight_no: selectedAircraft, tmi: todayTmi() }); startEditor('oceanic'); }}>
-                  <Send className="h-4 w-4" /> OCEANIC CLX
-                </button>
-              ) : (
-                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
-                  <BellRing className="h-4 w-4" /> SELCAL
-                </button>
-              )}
-              {isIzocController && (
-                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
-                  <BellRing className="h-4 w-4" /> SELCAL
-                </button>
-              )}
-              <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500/50 text-amber-400 hover:bg-amber-500/10')} onClick={() => { setHandoverSessionId(recommendedHandoverId); startEditor('aircraft_handover'); }}>
-                <Radio className="h-4 w-4" /> TRANSFER
-              </button>
-              <button type="button" disabled={busy || !data?.available} className={button} onClick={() => startEditor('compose', selectedAircraft)}>
-                <MessageSquare className="h-4 w-4" /> FREE TEXT
-              </button>
-              <button type="button" disabled={busy || !data?.available} className={cn(button, isIzocController ? '' : 'col-span-2', 'border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(isIzocController ? '136.750' : ''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
-                <PhoneOff className="h-4 w-4" /> END CPDLC
-              </button>
-            </div>
-            <button type="button" className={cn(button, 'mt-2 w-full border-slate-600/50 text-xs', muted)} onClick={() => forceClearAircraft(selectedAircraft)}>
-              <Trash2 className="h-3.5 w-3.5" /> REMOVE STALE FLIGHT FROM LIST
-            </button>
-          </div>
-          <div className="space-y-2">
-            <p className={cn('text-xs font-bold uppercase tracking-wider', muted)}>RECENT EXCHANGES WITH {selectedAircraft}</p>
-            {aircraftHistory.length === 0 ? (
-              <p className={cn('text-xs', muted)}>NO MESSAGES YET.</p>
-            ) : aircraftHistory.slice(0, 8).map(item => (
-              <button key={item.id} type="button" onClick={() => openMessage(item)} className={cn('block w-full rounded-lg border border-slate-500/20 p-3 text-left text-xs hover:border-sky-500/40', dark ? 'bg-slate-900/60' : 'bg-slate-50')}>
-                <div className="flex items-center justify-between font-mono text-[11px]">
-                  <span className="font-bold">{item.incoming ? `${item.from_station} → ATC` : `ATC → ${item.to_station}`}</span>
-                  <span className={muted}>{time(item.created_at)} · {item.status.replace('_', ' ')}</span>
+
+              {editor === 'choice' && selected && (
+                <div className={cn('space-y-4 rounded-xl border p-4', cardBg)}>
+                  <p className={cn('text-xs', muted)}>Select the clearance decision. No additional fields are required for refusal.</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button className="rounded-xl border border-emerald-500 bg-emerald-500/10 p-5 font-mono text-sm font-bold text-emerald-400 hover:bg-emerald-500/20" disabled={busy} onClick={() => setEditor('clearance')}>
+                      CLEAR <ChevronRight className="ml-1 inline h-4 w-4" />
+                    </button>
+                    <button className="rounded-xl border border-red-500 bg-red-500/10 p-5 font-mono text-sm font-bold text-red-400 hover:bg-red-500/20" disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'REFUSED', client_request_id: requestId.current ?? crypto.randomUUID() })}>
+                      REFUSED
+                    </button>
+                  </div>
                 </div>
-                <pre className="mt-1.5 whitespace-pre-wrap break-words font-mono text-xs text-cyan-300">{upper(item.body)}</pre>
-              </button>
-            ))}
-          </div>
-        </section> : selected ? <section className="space-y-4 p-4" aria-label="Selected message">
-          <button className={button} onClick={() => { setSelectedId(null); setActionError(''); }}><ArrowLeft className="h-4 w-4" /> BACK TO INBOX</button>
-          <div className="rounded-xl border border-slate-500/30 p-4">
-            <p className="font-mono text-sm font-bold">{selected.from_station} → {selected.to_station}</p>
-            <p className={cn('mt-1 text-xs', muted)}>{time(selected.created_at)} · {kindLabel(selected)} · {selected.status.replace('_', ' ')}{selected.late ? ' · LATE REPLY' : ''}</p>
-            <pre className="mt-4 whitespace-pre-wrap break-words rounded-lg bg-[#050e18] p-3 font-mono text-sm leading-relaxed text-cyan-300">{upper(selected.body)}</pre>
-          </div>
-          {selected.status === 'TIMED_OUT' && <p className="text-xs text-amber-500">TIMED OUT — YOU MAY STILL SEND A LATE REPLY.</p>}
-          {selectedRequestAnswered && <p className={cn('text-xs', muted)}>THIS CLEARANCE REQUEST HAS ALREADY BEEN ANSWERED.</p>}
-          {selected.incoming && <div className="flex flex-wrap gap-2">
-            {isLogonMessage(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-emerald-600 text-white')} onClick={() => void acceptLogon(selected)}><Check className="h-4 w-4" /> ACCEPT LOGON</button>}
-            {isOceanicRequest(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => startEditor('oceanic')}><Send className="h-4 w-4" /> OCEANIC CLEARANCE</button>}
-            {isEnrouteRequest(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => startEditor('enroute')}><Send className="h-4 w-4" /> CLEARANCE REPLY</button>}
-            {!selectedRequestAnswered && !['SYSTEM', 'WX', 'ATIS'].includes(selected.kind) && <button disabled={busy || !data?.available} className={cn(button, !isEnrouteRequest(selected) && !isLogonMessage(selected) && !isOceanicRequest(selected) && 'bg-sky-600 text-white')} onClick={() => startEditor(selected.kind === 'CLEARANCE' ? 'choice' : 'text')}><Send className="h-4 w-4" /> {(isEnrouteRequest(selected) || isOceanicRequest(selected)) ? 'FREE TEXT' : 'REPLY'}</button>}
-            {selectedRequestPending && ['CLEARANCE', 'FREE_TEXT'].includes(selected.kind) && <button disabled={busy || !data?.available} className={button} onClick={() => startEditor('transfer')}>TRANSFER</button>}
-            {!selected.acknowledged && !isLogonMessage(selected) && <button className={button} disabled={busy} onClick={() => void act({ action: 'ack', message_id: selected.id }).catch(reason => setActionError(String(reason)))}><Check className="h-4 w-4" /> ACK</button>}
-          </div>}
-        </section> : <>
-          {connectedAircraft.length > 0 && <div className="border-b border-slate-500/20 px-3 py-2.5 text-xs">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className={cn('inline-flex items-center gap-1.5 font-bold uppercase tracking-wider', muted)}><Plane className="h-3.5 w-3.5 text-emerald-400" /> LOGGED AIRCRAFT ({connectedAircraft.length})</span>
-              <span className={cn('text-[10px]', muted)}>CLICK FOR ACTIONS</span>
+              )}
+
+              {editor === 'clearance' && (
+                <form className={cn('space-y-3 rounded-xl border p-4', cardBg)} onSubmit={event => {
+                  event.preventDefault();
+                  try { clearancePreview(clearance); }
+                  catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK THE CLEARANCE FIELDS'); return; }
+                  setActionError(''); setEditor('preview');
+                }}>
+                  <label className="block space-y-1 text-[11px] font-semibold">CLEARED TO (AIRPORT)<input autoFocus required pattern="[A-Za-z]{4}" maxLength={4} className={field} value={clearance.destination} onChange={event => setClearance({ ...clearance, destination: upper(event.target.value) })} placeholder="IRFD" /></label>
+                  <label className="block space-y-1 text-[11px] font-semibold">SID / EXPECT VECTORS / DIRECT FIX<input required maxLength={80} className={field} value={clearance.departure} onChange={event => setClearance({ ...clearance, departure: upper(event.target.value) })} placeholder="EXPECT VECTORS" /></label>
+                  <label className="block space-y-1 text-[11px] font-semibold">INITIAL ALTITUDE<input required pattern="([0-9]{1,5} FT|FL[0-9]{3})" maxLength={10} className={field} value={clearance.altitude} onChange={event => setClearance({ ...clearance, altitude: upper(event.target.value) })} placeholder="5000 FT OR FL050" /></label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block space-y-1 text-[11px] font-semibold">SQUAWK<input required inputMode="numeric" pattern="[0-7]{4}" maxLength={4} className={field} value={clearance.squawk} onChange={event => setClearance({ ...clearance, squawk: event.target.value })} placeholder="2000" /></label>
+                    <label className="block space-y-1 text-[11px] font-semibold">CONTACT FREQUENCY<input required inputMode="decimal" pattern="[0-9]{3}\.[0-9]{3}" maxLength={7} className={field} value={clearance.frequency} onChange={event => setClearance({ ...clearance, frequency: event.target.value.replace(',', '.') })} placeholder="124.850" /></label>
+                  </div>
+                  <label className="block space-y-1 text-[11px] font-semibold">ADDITIONAL FREE TEXT (OPTIONAL)<textarea className={field} rows={2} maxLength={500} value={clearance.text} onChange={event => setClearance({ ...clearance, text: upper(event.target.value) })} /></label>
+                  <button type="submit" className={cn(button, 'w-full border-sky-500 bg-sky-600 text-white hover:bg-sky-500')}>REVIEW MESSAGE <ArrowRight className="h-3.5 w-3.5" /></button>
+                </form>
+              )}
+
+              {editor === 'preview' && selected && (
+                <div className="space-y-3">
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-cyan-900/70 bg-[#040b14] p-4 font-mono text-sm leading-relaxed text-cyan-300">{clearancePreview(clearance)}</pre>
+                  <div className="flex gap-2">
+                    <button className={button} disabled={busy} onClick={() => setEditor('clearance')}>EDIT</button>
+                    <button className={cn(button, 'flex-1 border-sky-500 bg-sky-600 text-white hover:bg-sky-500')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'CLEAR', clearance, client_request_id: requestId.current ?? crypto.randomUUID() })}>
+                      <Send className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editor === 'oceanic' && (selected || selectedAircraft) && (
+                <form className="space-y-3 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4" onSubmit={event => {
+                  event.preventDefault();
+                  try { oceanicClearanceText(oceanic); }
+                  catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK OCEANIC FIELDS'); return; }
+                  setActionError('');
+                  setEditor('oceanic_preview');
+                }}>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">STRUCTURED OCEANIC CLEARANCE</p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <label className="col-span-2 block space-y-1 text-[11px] font-semibold">CLEARED TRACK / ROUTE
+                      <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="NAT TRACK A" />
+                    </label>
+                    <label className="block space-y-1 text-[11px] font-semibold">TMI
+                      <input maxLength={4} className={field} value={oceanic.tmi ?? ''} onChange={e => setOceanic({ ...oceanic, tmi: upper(e.target.value) })} placeholder="332" />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block space-y-1 text-[11px] font-semibold">ENTRY POINT
+                      <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="ENDER" />
+                    </label>
+                    <label className="block space-y-1 text-[11px] font-semibold">CROSSING TIME (UTC)
+                      <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1730" />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block space-y-1 text-[11px] font-semibold">FLIGHT LEVEL
+                      <input required pattern="FL[0-9]{3}" maxLength={5} className={field} value={oceanic.level} onChange={e => setOceanic({ ...oceanic, level: upper(e.target.value) })} placeholder="FL360" />
+                    </label>
+                    <label className="block space-y-1 text-[11px] font-semibold">MACH NUMBER
+                      <input required pattern="M0\.[0-9]{2}" maxLength={5} className={field} value={oceanic.mach} onChange={e => setOceanic({ ...oceanic, mach: upper(e.target.value).replace(',', '.') })} placeholder="M0.82" />
+                    </label>
+                  </div>
+                  <label className="block space-y-1 text-[11px] font-semibold">SLOP OFFSET
+                    <select className={field} value={oceanic.slop ?? '0 NM'} onChange={e => setOceanic({ ...oceanic, slop: e.target.value })}>
+                      <option value="0 NM">0 NM (CENTERLINE)</option>
+                      <option value="1 NM RIGHT">1 NM RIGHT</option>
+                      <option value="2 NM RIGHT">2 NM RIGHT</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-[11px] font-semibold">RESTRICTION (OPTIONAL)
+                    <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS ENDER NOT BEFORE 1730Z" />
+                  </label>
+                  <label className="block space-y-1 text-[11px] font-semibold">ADDITIONAL NOTE (OPTIONAL)
+                    <textarea className={field} rows={2} maxLength={400} value={oceanic.text ?? ''} onChange={e => setOceanic({ ...oceanic, text: upper(e.target.value) })} />
+                  </label>
+                  <button type="submit" className={cn(button, 'w-full border-cyan-500 bg-cyan-600 text-slate-950 font-bold hover:bg-cyan-500')}>REVIEW OCEANIC CLEARANCE <ArrowRight className="h-3.5 w-3.5" /></button>
+                </form>
+              )}
+
+              {editor === 'oceanic_preview' && (selected || selectedAircraft) && (
+                <div className="space-y-3">
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-cyan-900/70 bg-[#040b14] p-4 font-mono text-sm leading-relaxed text-cyan-300">
+                    {oceanicClearanceText(oceanic)}
+                  </pre>
+                  <div className="flex gap-2">
+                    <button className={button} disabled={busy} onClick={() => setEditor('oceanic')}>EDIT</button>
+                    <button className={cn(button, 'flex-1 border-cyan-500 bg-cyan-600 text-slate-950 font-bold hover:bg-cyan-500')} disabled={busy} onClick={() => {
+                      const text = oceanicClearanceText(oceanic);
+                      if (selected) {
+                        void submit({ action: 'respond', message_id: selected.id, response: 'FREE_TEXT', text, client_request_id: requestId.current ?? crypto.randomUUID() });
+                      } else if (selectedAircraft) {
+                        void submit({ action: 'free_text', to: selectedAircraft, text, client_request_id: requestId.current ?? crypto.randomUUID() });
+                      }
+                    }}>
+                      <Send className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'SEND OCEANIC CLEARANCE'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editor === 'aircraft_selcal' && selectedAircraft && (
+                <form className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4" onSubmit={event => { event.preventDefault(); void sendSelcalSignal(selectedAircraft); }}>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">HF SELECTIVE CALLING — {selectedAircraft}</p>
+                  <label className="block space-y-1 text-[11px] font-semibold">SELCAL CODE (A-S, NO I/N/O)
+                    <input autoFocus required maxLength={5} className={field} value={selcalInput} onChange={e => { setSelcalInput(upper(e.target.value)); setActionError(''); }} placeholder="AB-CD" />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold">
+                    <input type="checkbox" checked={selcalCheck} onChange={e => setSelcalCheck(e.target.checked)} />
+                    <span>MANDATORY OCEANIC SELCAL CHECK</span>
+                  </label>
+                  <button disabled={busy || !selcalInput.trim()} className={cn(button, 'w-full border-amber-400 bg-amber-500 text-black font-bold hover:bg-amber-400')}>
+                    <BellRing className="h-3.5 w-3.5" /> {busy ? 'TRANSMITTING…' : 'TRANSMIT SELCAL TONES'}
+                  </button>
+                </form>
+              )}
+
+              {editor === 'enroute' && selected && renderEnrouteForm(() => setEditor('enroute_preview'))}
+              {editor === 'enroute_preview' && selected && (
+                <div className="space-y-3">
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-cyan-900/70 bg-[#040b14] p-4 font-mono text-sm leading-relaxed text-cyan-300">{enroutePreview(enroute)}</pre>
+                  <div className="flex gap-2">
+                    <button className={button} disabled={busy} onClick={() => setEditor('enroute')}>EDIT</button>
+                    <button className={cn(button, 'flex-1 border-sky-500 bg-sky-600 text-white hover:bg-sky-500')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'FREE_TEXT', text: enroutePreview(enroute), client_request_id: requestId.current ?? crypto.randomUUID() })}>
+                      <Send className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editor === 'aircraft_clearance' && selectedAircraft && renderEnrouteForm(() => setEditor('aircraft_clearance_preview'))}
+              {editor === 'aircraft_clearance_preview' && selectedAircraft && (
+                <div className="space-y-3">
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-cyan-900/70 bg-[#040b14] p-4 font-mono text-sm leading-relaxed text-cyan-300">{enroutePreview(enroute)}</pre>
+                  <div className="flex gap-2">
+                    <button className={button} disabled={busy} onClick={() => setEditor('aircraft_clearance')}>EDIT</button>
+                    <button className={cn(button, 'flex-1 border-sky-500 bg-sky-600 text-white hover:bg-sky-500')} disabled={busy} onClick={() => void submit({ action: 'free_text', to: selectedAircraft, text: enroutePreview(enroute), client_request_id: requestId.current ?? crypto.randomUUID() })}>
+                      <Send className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'SEND ORDER'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editor === 'aircraft_handover' && selectedAircraft && (
+                <form className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4" onSubmit={event => { event.preventDefault(); void handoverAircraft(selectedAircraft); }}>
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">SELECT NEXT CONTROLLER</p>
+                    <span className={cn('font-mono text-[10px]', muted)}>{sortedHandoverControllers.length} ONLINE</span>
+                  </div>
+                  {sortedHandoverControllers.length === 0 ? (
+                    <p className={cn('rounded-lg border border-slate-500/20 p-4 text-center font-mono text-xs', muted)}>NO OTHER ATC CONTROLLER ONLINE.</p>
+                  ) : (
+                    <div className="space-y-1.5" role="radiogroup" aria-label="Online ATC controllers">
+                      {sortedHandoverControllers.map(station => {
+                        const isSelected = handoverSessionId === station.session_id;
+                        const isRecommended = recommendedHandoverId === station.session_id;
+                        const label = stationLabel(station);
+                        return (
+                          <button
+                            key={station.session_id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => { setHandoverSessionId(station.session_id); setActionError(''); }}
+                            className={cn(
+                              'flex w-full items-center justify-between rounded-lg border p-2.5 text-left transition',
+                              isSelected ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400' : cardBg,
+                            )}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className={cn('h-2 w-2 rounded-full', isSelected ? 'bg-amber-400' : 'bg-emerald-400')} />
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-xs font-bold">{label}</span>
+                                  {isRecommended && <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-sky-400">NEXT</span>}
+                                </div>
+                                <p className={cn('font-mono text-[10px]', muted)}>{upper(station.code)} · {upper(station.position)}</p>
+                              </div>
+                            </div>
+                            {isSelected && <Check className="h-4 w-4 text-amber-400" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <button disabled={busy || !chosenHandoverStation} className={cn(button, 'w-full border-amber-500 bg-amber-600 text-white hover:bg-amber-500')}>
+                    <Radio className="h-3.5 w-3.5" /> {busy ? 'TRANSFERRING…' : chosenHandoverStation ? `TRANSFER TO ${stationLabel(chosenHandoverStation)}` : 'SELECT A CONTROLLER'}
+                  </button>
+                </form>
+              )}
+
+              {editor === 'aircraft_terminate' && selectedAircraft && (() => {
+                const cleanFreq = voiceFrequency.replace(',', '.').trim();
+                const isValidFreq = /^[0-9]{3}\.[0-9]{2,3}$/.test(cleanFreq);
+                return (
+                  <form className="space-y-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4" onSubmit={event => { event.preventDefault(); void terminateCpdlcForAircraft(selectedAircraft); }}>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">END CPDLC SERVICE — {selectedAircraft}</p>
+                    <label className="block space-y-1 text-[11px] font-semibold">VOICE FREQUENCY (VHF/HF) *
+                      <input autoFocus required inputMode="decimal" pattern="[0-9]{3}\.[0-9]{2,3}" maxLength={7} className={field} value={voiceFrequency} onChange={event => { setVoiceFrequency(event.target.value.replace(',', '.')); setActionError(''); }} placeholder={isIzocController ? '136.750' : '122.800'} />
+                    </label>
+                    <label className="block space-y-1 text-[11px] font-semibold">REASON (OPTIONAL)
+                      <input maxLength={80} className={field} value={terminateReason} onChange={event => setTerminateReason(upper(event.target.value))} placeholder="END OF ATC SERVICE" />
+                    </label>
+                    <pre className="whitespace-pre-wrap break-words rounded-xl border border-red-900/50 bg-[#040b14] p-3 font-mono text-xs leading-relaxed text-cyan-300">
+                      {`CPDLC SERVICE TERMINATED\nCONTACT ${cleanFreq || '___.___'} BY VOICE${terminateReason.trim() ? `\n${upper(terminateReason.trim())}` : ''}`}
+                    </pre>
+                    <button disabled={busy || !isValidFreq} className={cn(button, 'w-full border-red-500 bg-red-600 text-white hover:bg-red-500')}>
+                      <PhoneOff className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'TERMINATE CPDLC & LOGOFF'}
+                    </button>
+                  </form>
+                );
+              })()}
+
+              {(editor === 'text' || editor === 'compose') && (
+                <form className={cn('space-y-3 rounded-xl border p-4', cardBg)} onSubmit={event => {
+                  event.preventDefault();
+                  if (editor === 'compose') void submit({ action: 'free_text', to: upper(recipient.trim()), text: replyText, client_request_id: requestId.current ?? crypto.randomUUID() });
+                  else if (selected) void submit({ action: 'respond', message_id: selected.id, response: 'FREE_TEXT', text: replyText, client_request_id: requestId.current ?? crypto.randomUUID() });
+                }}>
+                  {editor === 'compose' && (
+                    <label className="block space-y-1 text-[11px] font-semibold">TO STATION / AIRCRAFT
+                      <input required className={field} value={recipient} maxLength={16} onChange={event => setRecipient(upper(event.target.value))} placeholder="IRFD / DLH324" />
+                    </label>
+                  )}
+                  <label className="block space-y-1 text-[11px] font-semibold">MESSAGE
+                    <textarea autoFocus required className={field} rows={6} maxLength={1000} value={replyText} onChange={event => setReplyText(upper(event.target.value))} />
+                  </label>
+                  <button disabled={busy || !replyText.trim()} className={cn(button, 'w-full border-sky-500 bg-sky-600 text-white hover:bg-sky-500')}>
+                    <Send className="h-3.5 w-3.5" /> {busy ? 'SENDING…' : 'SEND MESSAGE'}
+                  </button>
+                </form>
+              )}
+
+              {editor === 'transfer' && selected && (
+                <form className={cn('space-y-3 rounded-xl border p-4', cardBg)} onSubmit={event => { event.preventDefault(); void transferWithHandover(selected); }}>
+                  <label className="block space-y-1 text-[11px] font-semibold">ONLINE CONTROLLER
+                    <select required className={field} value={transferSession} onChange={event => setTransferSession(event.target.value)}>
+                      <option value="">SELECT A POSITION</option>
+                      {transferStations.map(station => <option key={station.session_id} value={station.session_id}>{stationLabel(station)}</option>)}
+                    </select>
+                  </label>
+                  <p className={cn('text-xs', muted)}>
+                    {transferStations.length ? 'The pilot will be automatically switched to the receiving station.' : 'NO OTHER CONTROLLER COVERS THIS SECTOR.'}
+                  </p>
+                  <button disabled={busy || !transferSession} className={cn(button, 'w-full border-sky-500 bg-sky-600 text-white hover:bg-sky-500')}>TRANSFER MESSAGE</button>
+                </form>
+              )}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {connectedAircraft.map(ac => (
-                <button key={ac.callsign} type="button" disabled={!data?.available || busy} onClick={() => openAircraftPanel(ac.callsign)} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-bold text-emerald-400 hover:bg-emerald-500/20">
-                  <span>{ac.callsign}</span>
-                  {ac.selcal && <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">{ac.selcal}</span>}
-                  <ChevronRight className="h-3 w-3 opacity-70" />
+          ) : selectedAircraft ? (
+            <section className="space-y-4" aria-label="Logged aircraft actions">
+              <div className="flex items-center justify-between md:hidden">
+                <button className={button} onClick={() => { setSelectedAircraft(null); setActionError(''); }}>
+                  <ArrowLeft className="h-3.5 w-3.5" /> INBOX
                 </button>
-              ))}
+              </div>
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Plane className="h-5 w-5 text-emerald-400" />
+                    <span className="font-mono text-lg font-black tracking-wide">{selectedAircraft}</span>
+                    {selectedAircraftObj?.selcal && (
+                      <span className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                        SELCAL {selectedAircraftObj.selcal}
+                      </span>
+                    )}
+                  </div>
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                    LOGGED ON
+                  </span>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-sky-500 bg-sky-600 text-white hover:bg-sky-500')} onClick={() => { setEnroute(emptyEnroute); startEditor('aircraft_clearance'); }}>
+                    <Send className="h-3.5 w-3.5" /> ORDER
+                  </button>
+                  {isIzocController && (
+                    <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-cyan-500/60 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25')} onClick={() => { setOceanic({ ...emptyOceanic, flight_no: selectedAircraft, tmi: todayTmi() }); startEditor('oceanic'); }}>
+                      <Send className="h-3.5 w-3.5" /> OCEANIC CLX
+                    </button>
+                  )}
+                  <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500/60 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
+                    <BellRing className="h-3.5 w-3.5" /> SELCAL
+                  </button>
+                  <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500/40 text-amber-400 hover:bg-amber-500/10')} onClick={() => { setHandoverSessionId(recommendedHandoverId); startEditor('aircraft_handover'); }}>
+                    <Radio className="h-3.5 w-3.5" /> TRANSFER
+                  </button>
+                  <button type="button" disabled={busy || !data?.available} className={button} onClick={() => startEditor('compose', selectedAircraft)}>
+                    <MessageSquare className="h-3.5 w-3.5" /> FREE TEXT
+                  </button>
+                  <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(isIzocController ? '136.750' : ''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
+                    <PhoneOff className="h-3.5 w-3.5" /> END CPDLC
+                  </button>
+                </div>
+
+                <button type="button" className={cn('mt-3 inline-flex items-center gap-1 font-mono text-[10px] hover:underline', muted)} onClick={() => forceClearAircraft(selectedAircraft)}>
+                  <Trash2 className="h-3 w-3" /> REMOVE STALE FLIGHT FROM LIST
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <p className={cn('font-mono text-[10px] font-bold uppercase tracking-wider', muted)}>RECENT EXCHANGES ({aircraftHistory.length})</p>
+                {aircraftHistory.length === 0 ? (
+                  <p className={cn('font-mono text-xs', muted)}>NO MESSAGES YET.</p>
+                ) : aircraftHistory.slice(0, 10).map(item => (
+                  <button key={item.id} type="button" onClick={() => openMessage(item)} className={cn('block w-full rounded-lg border p-3 text-left transition hover:border-sky-500/50', cardBg)}>
+                    <div className="flex items-center justify-between font-mono text-[10px]">
+                      <span className="font-bold">{item.incoming ? `${item.from_station} → ATC` : `ATC → ${item.to_station}`}</span>
+                      <span className={muted}>{time(item.created_at)} · {item.status.replace('_', ' ')}</span>
+                    </div>
+                    <pre className="mt-1.5 whitespace-pre-wrap break-words rounded bg-[#040b14] p-2 font-mono text-xs text-cyan-300">{upper(item.body)}</pre>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : selected ? (
+            <section className="space-y-4" aria-label="Selected message">
+              <div className="flex items-center justify-between md:hidden">
+                <button className={button} onClick={() => { setSelectedId(null); setActionError(''); }}>
+                  <ArrowLeft className="h-3.5 w-3.5" /> INBOX
+                </button>
+              </div>
+
+              <div className={cn('rounded-xl border p-4', cardBg)}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-base font-black tracking-wide">{selected.from_station} → {selected.to_station}</p>
+                    <p className={cn('mt-0.5 font-mono text-[11px]', muted)}>
+                      {time(selected.created_at)} · {kindLabel(selected)}{selected.late ? ' · LATE REPLY' : ''}
+                    </p>
+                  </div>
+                  <span className={cn('rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold', statusBadgeTone(selected))}>
+                    {selected.status.replace('_', ' ')}
+                  </span>
+                </div>
+                <pre className="mt-3 whitespace-pre-wrap break-words rounded-lg border border-cyan-950 bg-[#040b14] p-4 font-mono text-sm leading-relaxed text-cyan-300">
+                  {upper(selected.body)}
+                </pre>
+              </div>
+
+              {selected.status === 'TIMED_OUT' && <p className="font-mono text-xs text-amber-400">TIMED OUT — YOU MAY STILL SEND A LATE REPLY.</p>}
+              {selectedRequestAnswered && <p className={cn('font-mono text-xs', muted)}>THIS CLEARANCE REQUEST HAS ALREADY BEEN ANSWERED.</p>}
+
+              {selected.incoming && (
+                <div className="flex flex-wrap gap-2">
+                  {isLogonMessage(selected) && (
+                    <button disabled={busy || !data?.available} className={cn(button, 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-500')} onClick={() => void acceptLogon(selected)}>
+                      <Check className="h-3.5 w-3.5" /> ACCEPT LOGON
+                    </button>
+                  )}
+                  {isOceanicRequest(selected) && (
+                    <button disabled={busy || !data?.available} className={cn(button, 'border-cyan-500 bg-cyan-600 text-slate-950 font-bold hover:bg-cyan-500')} onClick={() => startEditor('oceanic')}>
+                      <Send className="h-3.5 w-3.5" /> OCEANIC CLEARANCE
+                    </button>
+                  )}
+                  {isEnrouteRequest(selected) && (
+                    <button disabled={busy || !data?.available} className={cn(button, 'border-sky-500 bg-sky-600 text-white hover:bg-sky-500')} onClick={() => startEditor('enroute')}>
+                      <Send className="h-3.5 w-3.5" /> CLEARANCE REPLY
+                    </button>
+                  )}
+                  {!selectedRequestAnswered && !['SYSTEM', 'WX', 'ATIS'].includes(selected.kind) && (
+                    <button
+                      disabled={busy || !data?.available}
+                      className={cn(button, !isEnrouteRequest(selected) && !isLogonMessage(selected) && !isOceanicRequest(selected) && 'border-sky-500 bg-sky-600 text-white hover:bg-sky-500')}
+                      onClick={() => startEditor(selected.kind === 'CLEARANCE' ? 'choice' : 'text')}
+                    >
+                      <Send className="h-3.5 w-3.5" /> {(isEnrouteRequest(selected) || isOceanicRequest(selected)) ? 'FREE TEXT' : 'REPLY'}
+                    </button>
+                  )}
+                  {selectedRequestPending && ['CLEARANCE', 'FREE_TEXT'].includes(selected.kind) && (
+                    <button disabled={busy || !data?.available} className={button} onClick={() => startEditor('transfer')}>
+                      <Radio className="h-3.5 w-3.5" /> TRANSFER
+                    </button>
+                  )}
+                  {!selected.acknowledged && !isLogonMessage(selected) && (
+                    <button className={button} disabled={busy} onClick={() => void act({ action: 'ack', message_id: selected.id }).catch(reason => setActionError(String(reason)))}>
+                      <Check className="h-3.5 w-3.5" /> ACK
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : (
+            <div className="max-w-xs text-center">
+              <MessageSquare className={cn('mx-auto h-10 w-10 opacity-30', muted)} />
+              <p className="mt-3 font-mono text-xs font-bold uppercase tracking-wider">DATALINK READY</p>
+              <p className={cn('mt-1 text-xs', muted)}>
+                Sélectionnez un vol connecté ou un message dans la colonne de gauche pour répondre ou envoyer un ordre.
+              </p>
             </div>
-          </div>}
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-500/20 p-3"><button className={cn(button, filter === 'all' && 'ring-1 ring-sky-500')} onClick={() => setFilter('all')}>ALL</button><button className={cn(button, filter === 'unread' && 'ring-1 ring-sky-500')} onClick={() => setFilter('unread')}>UNREAD ({unread.length})</button><button className={cn(button, 'ml-auto')} disabled={!data?.available || busy} onClick={() => startEditor('compose')}><Send className="h-4 w-4" /> NEW</button></div>
-          <table className="w-full table-fixed text-left text-xs"><thead className={cn('border-b border-slate-500/20', muted)}><tr><th className="w-[32%] px-3 py-3">IDENT</th><th className="w-[25%] px-2 py-3">TYPE</th><th className="w-[28%] px-2 py-3">STATUS</th><th className="w-[15%] px-2 py-3"><span className="sr-only">OPEN</span></th></tr></thead><tbody>{visibleMessages.map(message => <tr key={message.id} className={cn(statusTone(message), 'cursor-pointer')} onClick={() => openMessage(message)}><td className="break-words px-3 py-3"><span className="font-mono font-bold">{message.incoming ? message.from_station : message.to_station}</span><span className={cn('mt-1 block text-[10px]', muted)}>{message.incoming ? 'FROM' : 'TO'} · {time(message.created_at)}</span></td><td className="px-2 py-3 font-semibold">{kindLabel(message)}{message.late && <span className="mt-1 block text-[10px] text-amber-500">LATE REPLY</span>}</td><td className="px-2 py-3"><button title={message.incoming && !message.acknowledged ? (isLogonMessage(message) ? 'Accept logon and notify pilot' : 'Acknowledge message and send MSG RECEIVED STANDBY') : 'Message acknowledged'} disabled={!message.incoming || message.acknowledged || busy} className="min-h-9 max-w-full break-words rounded-md border border-current/30 px-2 py-1 text-[10px] font-bold disabled:cursor-default" onClick={event => { event.stopPropagation(); void act({ action: 'ack', message_id: message.id }).catch(reason => setActionError(reason instanceof Error ? reason.message : 'ACK FAILED')); }}>{message.status.replace('_', ' ')}{message.incoming && <span className="block">{message.acknowledged ? 'ACK' : isLogonMessage(message) ? 'ACCEPT ▸' : 'ACK ▸'}</span>}</button></td><td className="px-1 py-3"><button aria-label={`Open ${kindLabel(message)} ${message.incoming ? 'from' : 'to'} ${message.incoming ? message.from_station : message.to_station}`} className="min-h-10 min-w-10 rounded-lg hover:bg-sky-500/15" onClick={event => { event.stopPropagation(); openMessage(message); }}><ChevronRight className="mx-auto h-4 w-4" /></button></td></tr>)}</tbody></table>
-          {!visibleMessages.length && <p className={cn('px-4 py-10 text-center text-sm', muted)}>{loading ? 'LOADING MESSAGES…' : data?.available === false ? 'CPDLC IS NOT AVAILABLE' : 'NO MESSAGES'}</p>}
-        </>}
+          )}
+        </div>
       </div>
-      <footer className={cn('shrink-0 border-t border-slate-500/20 px-4 py-2 text-[10px]', muted)}>CLICK LOGGED AIRCRAFT FOR DIRECT ORDERS & SELCAL · ACK DOES NOT GRANT A CLEARANCE</footer>
+
+      <footer className={cn('shrink-0 border-t px-4 py-2 font-mono text-[10px]', dark ? 'border-slate-800 bg-[#0b1324]' : 'border-slate-200 bg-white', muted)}>
+        CLICK LOGGED AIRCRAFT FOR DIRECT ORDERS, OCEANIC CLX & SELCAL · ACK DOES NOT GRANT A CLEARANCE
+      </footer>
     </aside>
   </div>, document.body) : null;
 
-  return <><button ref={trigger} type="button" onClick={() => { setOpen(value => !value); void alarm.enable(); }} aria-expanded={open} aria-haspopup="dialog" aria-label={`CPDLC, ${unread.length} unacknowledged messages`} className={cn(ATC_NAV_BTN, 'relative', open ? atcNavOpen(dark) : atcNavIdle(dark))}><MessageSquare className="h-4 w-4" /><span>CPDLC</span>{unread.length > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-black">{unread.length}</span>}{alarm.blocked && unread.length > 0 && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500" />}</button>{dialog}</>;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        onClick={() => { setOpen(value => !value); void alarm.enable(); }}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`CPDLC, ${unread.length} unacknowledged messages`}
+        className={cn(ATC_NAV_BTN, 'relative', open ? atcNavOpen(dark) : atcNavIdle(dark))}
+      >
+        <MessageSquare className="h-4 w-4" />
+        <span>CPDLC</span>
+        {unread.length > 0 && (
+          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-black">
+            {unread.length}
+          </span>
+        )}
+        {alarm.blocked && unread.length > 0 && (
+          <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500" />
+        )}
+      </button>
+      {dialog}
+    </>
+  );
 }
