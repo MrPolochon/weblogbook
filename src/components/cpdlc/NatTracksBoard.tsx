@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, GripVertical, Loader2, Plane, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, GripVertical, Loader2, Plane, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { createClient } from '@/lib/supabase/client';
 import type { StripData } from '@/components/FlightStrip';
 import type { OnlineSession } from '@/components/FlightStripBoardWrapper';
 
@@ -49,7 +50,6 @@ interface SectorSlice {
   sectorName: string;
 }
 
-// Découpage géographique Barthelemy OCA (A–G) & Skopelos OCA (H–L) selon le nombre d'Oceanic actifs
 const SECTOR_SPLITS: Record<number, SectorSlice[]> = {
   1: [
     { tracks: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'], sectorName: 'ALL OCA' },
@@ -78,7 +78,13 @@ const SECTOR_SPLITS: Record<number, SectorSlice[]> = {
   ],
 };
 
-const STORAGE_KEY = 'izoc_nat_placements_v1';
+const SLOT_INDEX: Record<SlotKey, number> = {
+  COURSE: 0,
+  P1: 1,
+  P2: 2,
+  P3: 3,
+  P4: 4,
+};
 
 const COURSE_THEME: Record<NatCourse, { rowBg: string; border: string; badge: string; text: string; stripAccent: string }> = {
   NORTH: {
@@ -165,7 +171,6 @@ export default function NatTracksBoard({
 }: NatTracksBoardProps) {
   const router = useRouter();
   const [placements, setPlacements] = useState<Record<string, FlightPlacement>>({});
-  const [hydrated, setHydrated] = useState(false);
   const [cpdlcSelcalMap, setCpdlcSelcalMap] = useState<Record<string, string>>({});
   const [cpdlcFlMap, setCpdlcFlMap] = useState<Record<string, string>>({});
   const [draggedCallsign, setDraggedCallsign] = useState<string | null>(null);
@@ -238,28 +243,44 @@ export default function NatTracksBoard({
     return NAT_TRACKS.filter(t => sectorization.byTrack[t.id]?.isMine);
   }, [onlyMyTracks, sectorization]);
 
-  useEffect(() => {
+  // Synchronisation Supabase (chargement initial + Realtime + polling de secours)
+  const fetchPlacements = useCallback(async () => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') setPlacements(parsed);
+      const res = await fetch('/api/atc/nat-tracks', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.placements && typeof data.placements === 'object') {
+        setPlacements(data.placements);
       }
     } catch {
-      /* ignore */
-    } finally {
-      setHydrated(true);
+      /* silencieux */
     }
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(placements));
-    } catch {
-      /* ignore */
-    }
-  }, [placements, hydrated]);
+    void fetchPlacements();
+
+    const supabase = createClient();
+    const channel = supabase
+      .channel('izoc-nat-placements-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'izoc_nat_placements' },
+        () => {
+          void fetchPlacements();
+        },
+      )
+      .subscribe();
+
+    const fallbackTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchPlacements();
+    }, 15_000);
+
+    return () => {
+      clearInterval(fallbackTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchPlacements]);
 
   const fetchCpdlcMeta = useCallback(async () => {
     try {
@@ -270,8 +291,8 @@ export default function NatTracksBoard({
       const nextSelcal: Record<string, string> = {};
       const nextFl: Record<string, string> = {};
       for (const m of [...msgs].reverse()) {
-        const text = String(m.text || '').toUpperCase();
-        const flight = String(String(m.from || '').startsWith('IZOC') ? m.to : m.from)
+        const text = String(m.text || m.body || '').toUpperCase();
+        const flight = String(String(m.from || m.from_station || '').startsWith('IZOC') ? (m.to || m.to_station) : (m.from || m.from_station))
           .toUpperCase()
           .trim();
         if (!flight || flight.startsWith('IZOC') || flight === 'ALL') continue;
@@ -329,6 +350,52 @@ export default function NatTracksBoard({
     return map;
   }, [strips, activeFlights, cpdlcSelcalMap, cpdlcFlMap]);
 
+  // Détection automatique des conflits de séparation procédurale (même Track + même FL)
+  const conflictMap = useMemo(() => {
+    const conflicts: Record<string, { severity: 'critical' | 'warning'; withCallsigns: string[]; fl: string }> = {};
+    const entries = Object.entries(placements).map(([cs, info]) => ({
+      cs,
+      trackId: info.trackId,
+      slot: info.slot,
+      fl: formatAltitude(info.fl || flightInfoByCallsign[cs]?.fl || ''),
+    }));
+
+    for (let i = 0; i < entries.length; i++) {
+      const a = entries[i];
+      if (!a.fl) continue;
+      for (let j = i + 1; j < entries.length; j++) {
+        const b = entries[j];
+        if (!b.fl || a.trackId !== b.trackId || a.fl !== b.fl) continue;
+
+        const dist = Math.abs(SLOT_INDEX[a.slot] - SLOT_INDEX[b.slot]);
+        if (dist > 1) continue;
+
+        const severity: 'critical' | 'warning' = dist === 0 ? 'critical' : 'warning';
+        const register = (target: string, other: string) => {
+          const prev = conflicts[target];
+          if (!prev) {
+            conflicts[target] = { severity, withCallsigns: [other], fl: a.fl };
+          } else {
+            conflicts[target] = {
+              severity: prev.severity === 'critical' || severity === 'critical' ? 'critical' : 'warning',
+              withCallsigns: [...new Set([...prev.withCallsigns, other])],
+              fl: a.fl,
+            };
+          }
+        };
+        register(a.cs, b.cs);
+        register(b.cs, a.cs);
+      }
+    }
+
+    return conflicts;
+  }, [placements, flightInfoByCallsign]);
+
+  const criticalConflictCount = useMemo(
+    () => Object.values(conflictMap).filter(c => c.severity === 'critical').length,
+    [conflictMap],
+  );
+
   const stagingStrips = useMemo(() => {
     return strips.filter(s => {
       const cs = s.numero_vol.toUpperCase().trim();
@@ -336,19 +403,31 @@ export default function NatTracksBoard({
     });
   }, [strips, placements]);
 
+  async function persistPlacement(callsign: string, next: FlightPlacement) {
+    try {
+      const res = await fetch('/api/atc/nat-tracks', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callsign, ...next }),
+      });
+      if (!res.ok) throw new Error('Sync error');
+    } catch {
+      toast.error('Synchronisation NAT impossible');
+    }
+  }
+
   function placeFlight(callsign: string, trackId: string, slot: SlotKey) {
     const clean = callsign.toUpperCase().trim();
     if (!clean) return;
     const meta = flightInfoByCallsign[clean];
-    setPlacements(prev => ({
-      ...prev,
-      [clean]: {
-        trackId,
-        slot,
-        fl: prev[clean]?.fl || meta?.fl || undefined,
-        selcal: prev[clean]?.selcal || meta?.selcal || undefined,
-      },
-    }));
+    const nextPlacement: FlightPlacement = {
+      trackId,
+      slot,
+      fl: placements[clean]?.fl || meta?.fl || undefined,
+      selcal: placements[clean]?.selcal || meta?.selcal || undefined,
+    };
+    setPlacements(prev => ({ ...prev, [clean]: nextPlacement }));
+    void persistPlacement(clean, nextPlacement);
     setPickerTarget(null);
     setManualCallsign('');
   }
@@ -356,17 +435,18 @@ export default function NatTracksBoard({
   function saveMiniStripEdits(callsign: string, selcalInput: string, flInput: string) {
     const formattedSc = formatSelcal(selcalInput);
     const formattedFl = formatAltitude(flInput);
-    setPlacements(prev => {
-      if (!prev[callsign]) return prev;
-      return {
-        ...prev,
-        [callsign]: {
-          ...prev[callsign],
-          selcal: formattedSc || undefined,
-          fl: formattedFl || undefined,
-        },
-      };
-    });
+    const existing = placements[callsign];
+    if (!existing) {
+      setEditingStrip(null);
+      return;
+    }
+    const updated: FlightPlacement = {
+      ...existing,
+      selcal: formattedSc || undefined,
+      fl: formattedFl || undefined,
+    };
+    setPlacements(prev => ({ ...prev, [callsign]: updated }));
+    void persistPlacement(callsign, updated);
     setEditingStrip(null);
   }
 
@@ -378,11 +458,18 @@ export default function NatTracksBoard({
   }
 
   function removeFlight(callsign: string) {
+    const clean = callsign.toUpperCase().trim();
     setPlacements(prev => {
       const next = { ...prev };
-      delete next[callsign];
+      delete next[clean];
       return next;
     });
+    void fetch('/api/atc/nat-tracks?callsign=' + encodeURIComponent(clean), { method: 'DELETE' }).catch(() => {});
+  }
+
+  function resetAllPlacements() {
+    setPlacements({});
+    void fetch('/api/atc/nat-tracks?all=1', { method: 'DELETE' }).catch(() => {});
   }
 
   async function releaseToAutomonitoring(callsign: string) {
@@ -476,6 +563,7 @@ export default function NatTracksBoard({
           const selcal = info.selcal || liveMeta?.selcal || '';
           const fl = info.fl || liveMeta?.fl || '';
           const displayCs = cs === '????' ? 'NO CALL' : cs;
+          const conflict = conflictMap[cs];
 
           return (
             <div
@@ -491,15 +579,36 @@ export default function NatTracksBoard({
                 if (Date.now() - lastDragAtRef.current < 250) return;
                 setEditingStrip({ callsign: cs, selcal, fl });
               }}
-              title="Glisser pour déplacer (ou vers la poubelle rouge pour autosurveillance) · Cliquer pour éditer SELCAL / Altitude"
+              title={
+                conflict
+                  ? `Alerte séparation ${conflict.fl} avec ${conflict.withCallsigns.join(', ')} · Cliquer pour éditer`
+                  : 'Glisser pour déplacer (ou vers la poubelle rouge pour autosurveillance) · Cliquer pour éditer SELCAL / Altitude'
+              }
               className={[
-                'group/strip flex w-full cursor-grab items-center justify-between gap-1.5 rounded-md border border-slate-700/90 border-l-[3px] bg-slate-950/95 px-1.5 py-1 font-mono text-[11px] shadow-sm transition hover:border-cyan-400/70 hover:bg-slate-900 active:cursor-grabbing',
+                'group/strip flex w-full cursor-grab items-center justify-between gap-1.5 rounded-md border border-l-[3px] px-1.5 py-1 font-mono text-[11px] shadow-sm transition active:cursor-grabbing',
+                conflict?.severity === 'critical'
+                  ? 'border-red-500 bg-red-950/90 ring-1 ring-red-400/70 animate-pulse'
+                  : conflict?.severity === 'warning'
+                    ? 'border-amber-500/80 bg-amber-950/60'
+                    : 'border-slate-700/90 bg-slate-950/95 hover:border-cyan-400/70 hover:bg-slate-900',
                 theme.stripAccent,
               ].join(' ')}
             >
               <div className="flex min-w-0 items-center gap-1">
                 <GripVertical size={11} className="shrink-0 text-slate-600 group-hover/strip:text-slate-400" />
                 <span className="truncate font-black tracking-wide text-white">{displayCs}</span>
+                {conflict && (
+                  <span
+                    className={
+                      conflict.severity === 'critical'
+                        ? 'inline-flex items-center gap-0.5 rounded bg-red-600 px-1 py-0.2 text-[8px] font-black uppercase text-white'
+                        : 'inline-flex items-center gap-0.5 rounded bg-amber-500/25 border border-amber-400/50 px-1 py-0.2 text-[8px] font-bold uppercase text-amber-200'
+                    }
+                  >
+                    <AlertTriangle size={8} />
+                    {conflict.severity === 'critical' ? 'CONFLIT FL' : 'PROX FL'}
+                  </span>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
@@ -585,6 +694,12 @@ export default function NatTracksBoard({
                 ({sectorization.mySectorName})
               </span>
             </span>
+            {criticalConflictCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded border border-red-400 bg-red-600/90 px-2 py-0.5 font-mono text-[11px] font-black text-white animate-pulse">
+                <AlertTriangle size={12} />
+                CONFLIT FL ({criticalConflictCount})
+              </span>
+            )}
             <label className="flex items-center gap-1.5 font-mono text-xs text-slate-300">
               <span>TMI</span>
               <input
@@ -619,7 +734,7 @@ export default function NatTracksBoard({
             {Object.keys(placements).length > 0 && (
               <button
                 type="button"
-                onClick={() => setPlacements({})}
+                onClick={resetAllPlacements}
                 title="Renvoyer tous les mini-strips dans la file d'attente"
                 className="ml-1 inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:bg-slate-700"
               >
@@ -760,7 +875,7 @@ export default function NatTracksBoard({
             <span className="font-bold uppercase tracking-wider text-slate-300">
               STRIPS OCÉANIQUES EN ATTENTE ({stagingStrips.length})
             </span>
-            <span className="hidden text-slate-400 sm:inline">Glisser un strip vers une case P1–P4 du tableau</span>
+            <span className="hidden text-slate-400 sm:inline">Synchronisé en temps réel · Glisser vers P1–P4</span>
           </div>
 
           {stagingStrips.length === 0 ? (
