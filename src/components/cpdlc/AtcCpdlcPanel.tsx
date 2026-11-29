@@ -69,7 +69,20 @@ const isEnrouteRequest = (message: CpdlcMessage) => upper(message.body).startsWi
 const isPositionReport = (message: CpdlcMessage) => upper(message.body).startsWith('POSITION REPORT');
 const isHandoverNotice = (message: CpdlcMessage) => upper(message.body).startsWith('HANDOVER INCOMING');
 
-const POSITION_FLOW = ['Delivery', 'Clairance', 'Ground', 'Tower', 'DEP', 'APP', 'Center'];
+const POSITION_FLOW = [
+  'Delivery',
+  'Clairance',
+  'Ground',
+  'Tower',
+  'DEP',
+  'APP',
+  'Center',
+  'Oceanic 1',
+  'Oceanic 2',
+  'Oceanic 3',
+  'Oceanic 4',
+  'Oceanic 5',
+];
 const STALE_SESSION_MS = 90 * 60 * 1000;
 
 const kindLabel = (message: CpdlcMessage) => {
@@ -84,7 +97,7 @@ const kindLabel = (message: CpdlcMessage) => {
 
 const stationLabel = (station: { code: string; position: string }) => {
   const code = upper(station.code).trim();
-  const pos = upper(station.position).trim();
+  const pos = upper(station.position).trim().replace(/\s+/g, '');
   return code.includes('_') ? code : `${code}_${pos}`;
 };
 
@@ -137,7 +150,12 @@ export default function AtcCpdlcPanel() {
   const selected = messages.find(message => message.id === selectedId);
   const selectedRequestPending = Boolean(selected && ['SENT', 'STANDBY', 'TIMED_OUT'].includes(selected.status));
   const selectedRequestAnswered = selected?.kind === 'CLEARANCE' && !selectedRequestPending;
-  const transferStations = selected ? (data?.stations ?? []).filter(station => station.user_id !== data?.user_id && routeStation([station], selected.to_station, selected.kind === 'CLEARANCE')) : [];
+  const selectedCoverageAirport = selected
+    ? (typeof selected.payload.airport === 'string' && selected.payload.airport ? selected.payload.airport : selected.to_station)
+    : '';
+  const transferStations = selected
+    ? (data?.stations ?? []).filter(station => station.user_id !== data?.user_id && routeStation([station], selectedCoverageAirport, selected.kind === 'CLEARANCE'))
+    : [];
   const onlineControllers = useMemo(
     () => (data?.stations ?? []).filter(station => station.user_id !== data?.user_id),
     [data?.stations, data?.user_id],
@@ -146,6 +164,7 @@ export default function AtcCpdlcPanel() {
     () => (data?.stations ?? []).find(station => station.user_id === data?.user_id),
     [data?.stations, data?.user_id],
   );
+  const isIzocController = upper(myStation?.code ?? data?.station ?? '').startsWith('IZOC');
   const visibleMessages = (filter === 'unread' ? unread : messages).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
   const shell = dark ? 'bg-[#0b1220] text-slate-100 border-slate-700' : 'bg-white text-slate-900 border-slate-300';
   const muted = dark ? 'text-slate-400' : 'text-slate-600';
@@ -195,7 +214,7 @@ export default function AtcCpdlcPanel() {
       if (msg.incoming && (bodyUpper.startsWith('LOGON REQUEST') || bodyUpper.startsWith('LOGON NOTIFICATION'))) {
         active.set(fromCs, { callsign: fromCs, selcal: parsedSelcal ?? active.get(fromCs)?.selcal, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
       } else if (msg.incoming && bodyUpper.startsWith('HANDOVER INCOMING')) {
-        const fltMatch = bodyUpper.match(/FLT\s+([A-Z0-9]+)/);
+        const fltMatch = bodyUpper.match(/FLT\s+([A-Z0-9-]+)/);
         const callsign = fltMatch?.[1];
         if (callsign) {
           active.set(callsign, { callsign, selcal: parsedSelcal ?? active.get(callsign)?.selcal, since: msg.created_at, lastActivityMs: msgTs, lastMessageId: msg.id });
@@ -317,6 +336,7 @@ export default function AtcCpdlcPanel() {
     const found = connectedAircraft.find(a => a.callsign === callsign);
     setSelcalInput(found?.selcal ?? '');
     setEnroute(emptyEnroute);
+    setOceanic({ ...emptyOceanic, flight_no: callsign, tmi: todayTmi() });
     setHandoverSessionId('');
     setReplyText('');
     setEditor(null);
@@ -370,15 +390,18 @@ export default function AtcCpdlcPanel() {
     setActionError('');
     try {
       if (!message.acknowledged) {
+        // service.ts envoie automatiquement LOGON ACCEPTED BY <STATION> + CURRENT DATA AUTHORITY sur ACK
         await act({ action: 'ack', message_id: message.id });
+      } else {
+        const sector = myStation ? stationLabel(myStation) : (data?.station ?? message.to_station);
+        await act({
+          action: 'respond',
+          message_id: message.id,
+          response: 'FREE_TEXT',
+          text: `LOGON ACCEPTED BY ${sector}\nCURRENT DATA AUTHORITY ${sector}`,
+          client_request_id: crypto.randomUUID(),
+        });
       }
-      await act({
-        action: 'respond',
-        message_id: message.id,
-        response: 'FREE_TEXT',
-        text: `LOGON ACCEPTED - CURRENT ATC ${myStation ? stationLabel(myStation) : data?.station ?? message.to_station}`,
-        client_request_id: crypto.randomUUID(),
-      });
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'LOGON ACCEPT FAILED');
     }
@@ -387,24 +410,17 @@ export default function AtcCpdlcPanel() {
   async function transferWithHandover(message: CpdlcMessage) {
     setActionError('');
     const target = transferStations.find(s => s.session_id === transferSession);
-    const targetLabel = target ? stationLabel(target) : '';
     const callsign = upper(message.from_station).trim();
     try {
       if (target) {
         await act({
-          action: 'respond',
-          message_id: message.id,
-          response: 'FREE_TEXT',
-          text: `NEXT DATA AUTHORITY ${targetLabel}\nHANDOVER TO ${targetLabel} - NOTIFY ${targetLabel}`,
-          client_request_id: crypto.randomUUID(),
-        });
-        await act({
           action: 'free_text',
-          to: target.code,
+          to: stationLabel(target),
           text: `HANDOVER INCOMING\nFLT ${callsign}\nFROM ${myStation ? stationLabel(myStation) : data?.station ?? 'ATC'}`,
           client_request_id: crypto.randomUUID(),
         }).catch(() => {});
       }
+      // service.ts envoie automatiquement NEXT DATA AUTHORITY + CURRENT DATA AUTHORITY au pilote
       await submit({
         action: 'transfer',
         message_id: message.id,
@@ -431,13 +447,13 @@ export default function AtcCpdlcPanel() {
       await act({
         action: 'free_text',
         to: callsign,
-        text: `NEXT DATA AUTHORITY ${targetLabel}\nHANDOVER TO ${targetLabel} - NOTIFY ${targetLabel}`,
+        text: `NEXT DATA AUTHORITY ${targetLabel}\nCURRENT DATA AUTHORITY ${targetLabel}`,
         client_request_id: crypto.randomUUID(),
       }).catch(() => {});
 
       await act({
         action: 'free_text',
-        to: targetStation.code,
+        to: targetLabel,
         text: `HANDOVER INCOMING\nFLT ${callsign}\nFROM ${myStation ? stationLabel(myStation) : data?.station ?? 'ATC'}`,
         client_request_id: crypto.randomUUID(),
       }).catch(() => {});
@@ -523,6 +539,7 @@ export default function AtcCpdlcPanel() {
     : [];
   const chosenHandoverStation = onlineControllers.find(s => s.session_id === handoverSessionId);
   const selectedAircraftObj = connectedAircraft.find(a => a.callsign === selectedAircraft);
+  const oceanicTargetCallsign = selected?.from_station ?? selectedAircraft ?? '';
 
   const renderEnrouteForm = (onSubmitSuccess: () => void) => (
     <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
@@ -588,7 +605,7 @@ export default function AtcCpdlcPanel() {
                     : editor === 'aircraft_clearance' || editor === 'aircraft_clearance_preview'
                       ? `ORDER TO ${selectedAircraft ?? ''}`
                       : editor === 'oceanic' || editor === 'oceanic_preview'
-                        ? `OCEANIC CLEARANCE — ${selected?.from_station ?? ''}`
+                        ? `OCEANIC CLEARANCE — ${oceanicTargetCallsign}`
                         : `REPLY TO ${selected?.from_station ?? ''}`}
           </h3>
           {editor === 'choice' && selected && <div className="space-y-4"><p className={cn('text-sm', muted)}>Select the clearance decision. No additional fields are required for refusal.</p><div className="grid grid-cols-2 gap-3"><button className="rounded-xl border border-emerald-500 bg-emerald-500/10 p-5 font-bold text-emerald-500" disabled={busy} onClick={() => setEditor('clearance')}>CLEAR <ChevronRight className="ml-1 inline h-4 w-4" /></button><button className="rounded-xl border border-red-500 bg-red-500/10 p-5 font-bold text-red-500" disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'REFUSED', client_request_id: requestId.current ?? crypto.randomUUID() })}>REFUSED</button></div></div>}
@@ -606,7 +623,7 @@ export default function AtcCpdlcPanel() {
             <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW MESSAGE <ArrowRight className="h-4 w-4" /></button>
           </form>}
           {editor === 'preview' && selected && <div className="space-y-4"><p className={cn('text-xs', muted)}>CHECK THE CLEARANCE BEFORE SENDING</p><pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">{clearancePreview(clearance)}</pre><div className="flex gap-2"><button className={button} disabled={busy} onClick={() => setEditor('clearance')}>EDIT</button><button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({ action: 'respond', message_id: selected.id, response: 'CLEAR', clearance, client_request_id: requestId.current ?? crypto.randomUUID() })}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND CLEARANCE'}</button></div></div>}
-          {editor === 'oceanic' && selected && <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
+          {editor === 'oceanic' && (selected || selectedAircraft) && <form className="space-y-4 rounded-xl border border-sky-500/30 p-4" onSubmit={event => {
             event.preventDefault();
             try { oceanicClearanceText(oceanic); }
             catch (reason) { setActionError(reason instanceof Error ? reason.message : 'CHECK OCEANIC FIELDS'); return; }
@@ -616,7 +633,7 @@ export default function AtcCpdlcPanel() {
             <p className="text-xs font-bold uppercase tracking-wider text-sky-400">STRUCTURED OCEANIC CLEARANCE</p>
             <div className="grid grid-cols-3 gap-3">
               <label className="col-span-2 block space-y-1 text-xs font-semibold">CLEARED TRACK / ROUTE
-                <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="NAT TRACK E" />
+                <input autoFocus required maxLength={120} className={field} value={oceanic.track_route} onChange={e => setOceanic({ ...oceanic, track_route: upper(e.target.value) })} placeholder="NAT TRACK A" />
               </label>
               <label className="block space-y-1 text-xs font-semibold">TMI
                 <input maxLength={4} className={field} value={oceanic.tmi ?? ''} onChange={e => setOceanic({ ...oceanic, tmi: upper(e.target.value) })} placeholder="332" />
@@ -624,7 +641,7 @@ export default function AtcCpdlcPanel() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1 text-xs font-semibold">OCEANIC ENTRY POINT
-                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="SEPHRR" />
+                <input required maxLength={12} className={field} value={oceanic.entry_point} onChange={e => setOceanic({ ...oceanic, entry_point: upper(e.target.value) })} placeholder="ENDER" />
               </label>
               <label className="block space-y-1 text-xs font-semibold">CROSSING TIME (UTC)
                 <input required pattern="[0-9]{4}" maxLength={4} className={field} value={oceanic.eta} onChange={e => setOceanic({ ...oceanic, eta: e.target.value.replace(/\D/g, '') })} placeholder="1730" />
@@ -646,27 +663,39 @@ export default function AtcCpdlcPanel() {
               </select>
             </label>
             <label className="block space-y-1 text-xs font-semibold">TIME / LEVEL RESTRICTION (OPTIONAL)
-              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS SEPHRR NOT BEFORE 1730Z" />
+              <input maxLength={100} className={field} value={oceanic.restriction ?? ''} onChange={e => setOceanic({ ...oceanic, restriction: upper(e.target.value) })} placeholder="CROSS ENDER NOT BEFORE 1730Z" />
             </label>
             <label className="block space-y-1 text-xs font-semibold">ADDITIONAL NOTE (OPTIONAL)
               <textarea className={field} rows={2} maxLength={400} value={oceanic.text ?? ''} onChange={e => setOceanic({ ...oceanic, text: upper(e.target.value) })} />
             </label>
             <button type="submit" className={cn(button, 'w-full bg-sky-600 text-white')}>REVIEW OCEANIC CLEARANCE <ArrowRight className="h-4 w-4" /></button>
           </form>}
-          {editor === 'oceanic_preview' && selected && <div className="space-y-4">
+          {editor === 'oceanic_preview' && (selected || selectedAircraft) && <div className="space-y-4">
             <p className={cn('text-xs', muted)}>CHECK THE OCEANIC CLEARANCE BEFORE SENDING</p>
             <pre className="whitespace-pre-wrap break-words rounded-xl border border-sky-900 bg-[#050e18] p-4 font-mono text-sm leading-relaxed text-cyan-300">
               {oceanicClearanceText(oceanic)}
             </pre>
             <div className="flex gap-2">
               <button className={button} disabled={busy} onClick={() => setEditor('oceanic')}>EDIT</button>
-              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => void submit({
-                action: 'respond',
-                message_id: selected.id,
-                response: 'FREE_TEXT',
-                text: oceanicClearanceText(oceanic),
-                client_request_id: requestId.current ?? crypto.randomUUID(),
-              })}>
+              <button className={cn(button, 'flex-1 bg-sky-600 text-white')} disabled={busy} onClick={() => {
+                const text = oceanicClearanceText(oceanic);
+                if (selected) {
+                  void submit({
+                    action: 'respond',
+                    message_id: selected.id,
+                    response: 'FREE_TEXT',
+                    text,
+                    client_request_id: requestId.current ?? crypto.randomUUID(),
+                  });
+                } else if (selectedAircraft) {
+                  void submit({
+                    action: 'free_text',
+                    to: selectedAircraft,
+                    text,
+                    client_request_id: requestId.current ?? crypto.randomUUID(),
+                  });
+                }
+              }}>
                 <Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND OCEANIC CLEARANCE'}
               </button>
             </div>
@@ -775,7 +804,7 @@ export default function AtcCpdlcPanel() {
             return (
               <form className="space-y-4 rounded-xl border border-red-500/30 p-4" onSubmit={event => { event.preventDefault(); void terminateCpdlcForAircraft(selectedAircraft); }}>
                 <p className="text-xs font-bold uppercase tracking-wider text-red-400">END CPDLC SERVICE — {selectedAircraft}</p>
-                <label className="block space-y-1 text-xs font-semibold">VOICE FREQUENCY TO CONTACT (VHF) *
+                <label className="block space-y-1 text-xs font-semibold">VOICE FREQUENCY TO CONTACT (VHF/HF) *
                   <input
                     autoFocus
                     required
@@ -785,9 +814,9 @@ export default function AtcCpdlcPanel() {
                     className={field}
                     value={voiceFrequency}
                     onChange={event => { setVoiceFrequency(event.target.value.replace(',', '.')); setActionError(''); }}
-                    placeholder="122.800"
+                    placeholder={isIzocController ? '136.750' : '122.800'}
                   />
-                  <span className={muted}>Mandatory: enter UNICOM (122.800) or the next sector VHF frequency.</span>
+                  <span className={muted}>Mandatory: enter UNICOM (122.800), HF GUARD (136.750) or the next sector frequency.</span>
                 </label>
                 <label className="block space-y-1 text-xs font-semibold">REASON / NOTE (OPTIONAL)
                   <input
@@ -811,7 +840,7 @@ export default function AtcCpdlcPanel() {
             {editor === 'compose' && <label className="block space-y-1 text-xs font-semibold">TO STATION / AIRCRAFT<input required className={field} value={recipient} maxLength={16} onChange={event => setRecipient(upper(event.target.value))} placeholder="IRFD / DLH324" /></label>}
             <label className="block space-y-1 text-xs font-semibold">MESSAGE<textarea autoFocus required className={field} rows={6} maxLength={1000} value={replyText} onChange={event => setReplyText(upper(event.target.value))} /></label><button disabled={busy || !replyText.trim()} className={cn(button, 'w-full bg-sky-600 text-white')}><Send className="h-4 w-4" /> {busy ? 'SENDING…' : 'SEND MESSAGE'}</button>
           </form>}
-          {editor === 'transfer' && selected && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void transferWithHandover(selected); }}><label className="block space-y-1 text-xs font-semibold">ONLINE CONTROLLER<select required className={field} value={transferSession} onChange={event => setTransferSession(event.target.value)}><option value="">SELECT A POSITION</option>{transferStations.map(station => <option key={station.session_id} value={station.session_id}>{stationLabel(station)}</option>)}</select></label><p className={cn('text-sm', muted)}>{transferStations.length ? 'The receiving controller will get the flight and the pilot will be prompted to notify the next controller.' : 'NO OTHER CONTROLLER COVERS THIS AIRPORT.'}</p><button disabled={busy || !transferSession} className={cn(button, 'w-full bg-sky-600 text-white')}>TRANSFER MESSAGE</button></form>}
+          {editor === 'transfer' && selected && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void transferWithHandover(selected); }}><label className="block space-y-1 text-xs font-semibold">ONLINE CONTROLLER<select required className={field} value={transferSession} onChange={event => setTransferSession(event.target.value)}><option value="">SELECT A POSITION</option>{transferStations.map(station => <option key={station.session_id} value={station.session_id}>{stationLabel(station)}</option>)}</select></label><p className={cn('text-sm', muted)}>{transferStations.length ? 'The receiving controller will get the flight and the pilot will be automatically switched to the next authority.' : 'NO OTHER CONTROLLER COVERS THIS AIRPORT.'}</p><button disabled={busy || !transferSession} className={cn(button, 'w-full bg-sky-600 text-white')}>TRANSFER MESSAGE</button></form>}
         </div> : selectedAircraft ? <section className="space-y-4 p-4" aria-label="Logged aircraft actions">
           <button className={button} onClick={() => { setSelectedAircraft(null); setActionError(''); }}><ArrowLeft className="h-4 w-4" /> BACK TO INBOX</button>
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
@@ -832,16 +861,27 @@ export default function AtcCpdlcPanel() {
               <button type="button" disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => { setEnroute(emptyEnroute); startEditor('aircraft_clearance'); }}>
                 <Send className="h-4 w-4" /> ORDER
               </button>
-              <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
-                <BellRing className="h-4 w-4" /> SELCAL
-              </button>
+              {isIzocController ? (
+                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-cyan-500 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25')} onClick={() => { setOceanic({ ...emptyOceanic, flight_no: selectedAircraft, tmi: todayTmi() }); startEditor('oceanic'); }}>
+                  <Send className="h-4 w-4" /> OCEANIC CLX
+                </button>
+              ) : (
+                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
+                  <BellRing className="h-4 w-4" /> SELCAL
+                </button>
+              )}
+              {isIzocController && (
+                <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25')} onClick={() => startEditor('aircraft_selcal')}>
+                  <BellRing className="h-4 w-4" /> SELCAL
+                </button>
+              )}
               <button type="button" disabled={busy || !data?.available} className={cn(button, 'border-amber-500/50 text-amber-400 hover:bg-amber-500/10')} onClick={() => { setHandoverSessionId(recommendedHandoverId); startEditor('aircraft_handover'); }}>
                 <Radio className="h-4 w-4" /> TRANSFER
               </button>
               <button type="button" disabled={busy || !data?.available} className={button} onClick={() => startEditor('compose', selectedAircraft)}>
                 <MessageSquare className="h-4 w-4" /> FREE TEXT
               </button>
-              <button type="button" disabled={busy || !data?.available} className={cn(button, 'col-span-2 border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
+              <button type="button" disabled={busy || !data?.available} className={cn(button, isIzocController ? '' : 'col-span-2', 'border-red-500/50 text-red-400 hover:bg-red-500/10')} onClick={() => { setVoiceFrequency(isIzocController ? '136.750' : ''); setTerminateReason('END OF ATC SERVICE'); startEditor('aircraft_terminate'); }}>
                 <PhoneOff className="h-4 w-4" /> END CPDLC
               </button>
             </div>
@@ -878,7 +918,7 @@ export default function AtcCpdlcPanel() {
             {isEnrouteRequest(selected) && <button disabled={busy || !data?.available} className={cn(button, 'bg-sky-600 text-white')} onClick={() => startEditor('enroute')}><Send className="h-4 w-4" /> CLEARANCE REPLY</button>}
             {!selectedRequestAnswered && !['SYSTEM', 'WX', 'ATIS'].includes(selected.kind) && <button disabled={busy || !data?.available} className={cn(button, !isEnrouteRequest(selected) && !isLogonMessage(selected) && !isOceanicRequest(selected) && 'bg-sky-600 text-white')} onClick={() => startEditor(selected.kind === 'CLEARANCE' ? 'choice' : 'text')}><Send className="h-4 w-4" /> {(isEnrouteRequest(selected) || isOceanicRequest(selected)) ? 'FREE TEXT' : 'REPLY'}</button>}
             {selectedRequestPending && ['CLEARANCE', 'FREE_TEXT'].includes(selected.kind) && <button disabled={busy || !data?.available} className={button} onClick={() => startEditor('transfer')}>TRANSFER</button>}
-            {!selected.acknowledged && <button className={button} disabled={busy} onClick={() => void act({ action: 'ack', message_id: selected.id }).catch(reason => setActionError(String(reason)))}><Check className="h-4 w-4" /> ACK</button>}
+            {!selected.acknowledged && !isLogonMessage(selected) && <button className={button} disabled={busy} onClick={() => void act({ action: 'ack', message_id: selected.id }).catch(reason => setActionError(String(reason)))}><Check className="h-4 w-4" /> ACK</button>}
           </div>}
         </section> : <>
           {connectedAircraft.length > 0 && <div className="border-b border-slate-500/20 px-3 py-2.5 text-xs">
@@ -897,7 +937,7 @@ export default function AtcCpdlcPanel() {
             </div>
           </div>}
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-500/20 p-3"><button className={cn(button, filter === 'all' && 'ring-1 ring-sky-500')} onClick={() => setFilter('all')}>ALL</button><button className={cn(button, filter === 'unread' && 'ring-1 ring-sky-500')} onClick={() => setFilter('unread')}>UNREAD ({unread.length})</button><button className={cn(button, 'ml-auto')} disabled={!data?.available || busy} onClick={() => startEditor('compose')}><Send className="h-4 w-4" /> NEW</button></div>
-          <table className="w-full table-fixed text-left text-xs"><thead className={cn('border-b border-slate-500/20', muted)}><tr><th className="w-[32%] px-3 py-3">IDENT</th><th className="w-[25%] px-2 py-3">TYPE</th><th className="w-[28%] px-2 py-3">STATUS</th><th className="w-[15%] px-2 py-3"><span className="sr-only">OPEN</span></th></tr></thead><tbody>{visibleMessages.map(message => <tr key={message.id} className={cn(statusTone(message), 'cursor-pointer')} onClick={() => openMessage(message)}><td className="break-words px-3 py-3"><span className="font-mono font-bold">{message.incoming ? message.from_station : message.to_station}</span><span className={cn('mt-1 block text-[10px]', muted)}>{message.incoming ? 'FROM' : 'TO'} · {time(message.created_at)}</span></td><td className="px-2 py-3 font-semibold">{kindLabel(message)}{message.late && <span className="mt-1 block text-[10px] text-amber-500">LATE REPLY</span>}</td><td className="px-2 py-3"><button title={message.incoming && !message.acknowledged ? 'Acknowledge message and send MSG RECEIVED STANDBY' : 'Message acknowledged'} disabled={!message.incoming || message.acknowledged || busy} className="min-h-9 max-w-full break-words rounded-md border border-current/30 px-2 py-1 text-[10px] font-bold disabled:cursor-default" onClick={event => { event.stopPropagation(); void act({ action: 'ack', message_id: message.id }).catch(reason => setActionError(reason instanceof Error ? reason.message : 'ACK FAILED')); }}>{message.status.replace('_', ' ')}{message.incoming && <span className="block">{message.acknowledged ? 'ACK' : 'ACK ▸'}</span>}</button></td><td className="px-1 py-3"><button aria-label={`Open ${kindLabel(message)} ${message.incoming ? 'from' : 'to'} ${message.incoming ? message.from_station : message.to_station}`} className="min-h-10 min-w-10 rounded-lg hover:bg-sky-500/15" onClick={event => { event.stopPropagation(); openMessage(message); }}><ChevronRight className="mx-auto h-4 w-4" /></button></td></tr>)}</tbody></table>
+          <table className="w-full table-fixed text-left text-xs"><thead className={cn('border-b border-slate-500/20', muted)}><tr><th className="w-[32%] px-3 py-3">IDENT</th><th className="w-[25%] px-2 py-3">TYPE</th><th className="w-[28%] px-2 py-3">STATUS</th><th className="w-[15%] px-2 py-3"><span className="sr-only">OPEN</span></th></tr></thead><tbody>{visibleMessages.map(message => <tr key={message.id} className={cn(statusTone(message), 'cursor-pointer')} onClick={() => openMessage(message)}><td className="break-words px-3 py-3"><span className="font-mono font-bold">{message.incoming ? message.from_station : message.to_station}</span><span className={cn('mt-1 block text-[10px]', muted)}>{message.incoming ? 'FROM' : 'TO'} · {time(message.created_at)}</span></td><td className="px-2 py-3 font-semibold">{kindLabel(message)}{message.late && <span className="mt-1 block text-[10px] text-amber-500">LATE REPLY</span>}</td><td className="px-2 py-3"><button title={message.incoming && !message.acknowledged ? (isLogonMessage(message) ? 'Accept logon and notify pilot' : 'Acknowledge message and send MSG RECEIVED STANDBY') : 'Message acknowledged'} disabled={!message.incoming || message.acknowledged || busy} className="min-h-9 max-w-full break-words rounded-md border border-current/30 px-2 py-1 text-[10px] font-bold disabled:cursor-default" onClick={event => { event.stopPropagation(); void act({ action: 'ack', message_id: message.id }).catch(reason => setActionError(reason instanceof Error ? reason.message : 'ACK FAILED')); }}>{message.status.replace('_', ' ')}{message.incoming && <span className="block">{message.acknowledged ? 'ACK' : isLogonMessage(message) ? 'ACCEPT ▸' : 'ACK ▸'}</span>}</button></td><td className="px-1 py-3"><button aria-label={`Open ${kindLabel(message)} ${message.incoming ? 'from' : 'to'} ${message.incoming ? message.from_station : message.to_station}`} className="min-h-10 min-w-10 rounded-lg hover:bg-sky-500/15" onClick={event => { event.stopPropagation(); openMessage(message); }}><ChevronRight className="mx-auto h-4 w-4" /></button></td></tr>)}</tbody></table>
           {!visibleMessages.length && <p className={cn('px-4 py-10 text-center text-sm', muted)}>{loading ? 'LOADING MESSAGES…' : data?.available === false ? 'CPDLC IS NOT AVAILABLE' : 'NO MESSAGES'}</p>}
         </>}
       </div>
