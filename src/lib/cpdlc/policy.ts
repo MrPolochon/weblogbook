@@ -115,7 +115,7 @@ export function validateInit(raw: unknown): CpdlcInit {
   }
   if (value.station) {
     const st = stationCode(value.station);
-    if (!/^[A-Z0-9_]{4,12}$/.test(st)) throw new CpdlcError('INVALID STATION FORMAT');
+    if (!/^[A-Z0-9_]{4,16}$/.test(st)) throw new CpdlcError('INVALID STATION FORMAT');
     init.station = st;
   }
   if (value.atis_id) {
@@ -203,7 +203,6 @@ export function routeStation(stations: CpdlcStation[], airport: string, _clearan
   const baseAirport = target.split('_')[0];
   const candidates = stations.filter(s => isSupportedAtcPosition(s.position) && coversAirport(s, baseAirport));
 
-  // Routage sectorisé intelligent pour IZOC Oceanic 1..5 selon la NAT Track / le point d'entrée
   if (OCEANIC_STATIONS.has(baseAirport) && candidates.length > 1) {
     const orderedOceanics = [...candidates].sort((a, b) =>
       a.position.localeCompare(b.position, undefined, { numeric: true }),
@@ -275,8 +274,8 @@ export type OceanicClearance = {
 
 export function oceanicRequestText(raw: OceanicRequest): string {
   const flt = stationCode(requiredText(raw.flight_no, 'FLT NO', 16));
-  const station = stationCode(requiredText(raw.station, 'OCA STATION', 12));
-  if (!/^[A-Z0-9_]{4,12}$/.test(station)) throw new CpdlcError('INVALID OCA STATION');
+  const station = stationCode(requiredText(raw.station, 'OCA STATION', 16));
+  if (!/^[A-Z0-9_]{4,16}$/.test(station)) throw new CpdlcError('INVALID OCA STATION');
   const entry = stationCode(requiredText(raw.entry_point, 'ENTRY POINT', 12));
   const eta = stationCode(requiredText(raw.eta, 'ENTRY ETA', 5)).replace(/Z$/, '');
   if (!/^(?:[01]\d|2[0-3])[0-5]\d$/.test(eta)) throw new CpdlcError('ETA FORMAT HHMM');
