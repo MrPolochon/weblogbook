@@ -7,10 +7,10 @@ import type { CpdlcInbox, CpdlcMessage, CpdlcStation } from './types';
 import { requestWeather } from './weather';
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Plan = { id: string; numero_vol: string; pilote_id: string; copilote_id: string | null; statut: string };
+type Plan = { id: string; numero_vol: string; pilote_id: string; copilote_id: string | null; statut: string; route_ifr?: string | null };
 type Row = Omit<CpdlcMessage, 'incoming' | 'acknowledged'> & { sender_user_ids: string[]; client_request_id: string };
 type Context = { userId: string; plan: Plan | null; station: CpdlcStation | null; stations: CpdlcStation[]; mode: 'pilot' | 'atc' };
-const PLAN_FIELDS = 'id,numero_vol,pilote_id,copilote_id,statut';
+const PLAN_FIELDS = 'id,numero_vol,pilote_id,copilote_id,statut,route_ifr';
 
 function isOperationalAtcInstruction(body: string): boolean {
   const upperBody = body.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
@@ -20,6 +20,15 @@ function isOperationalAtcInstruction(body: string): boolean {
 function isAtcStationTarget(to: string): boolean {
   const base = to.split('_')[0];
   return CODES_OACI_VALIDES.has(to) || CODES_OACI_VALIDES.has(base) || OCEANIC_STATIONS.has(to) || OCEANIC_STATIONS.has(base);
+}
+
+function formatSectorCallsign(station: CpdlcStation): string {
+  const base = station.code.split('_')[0].toUpperCase();
+  const pos = station.position.trim().toUpperCase().replace(/\s+/g, '');
+  if (OCEANIC_STATIONS.has(base) && pos) {
+    return `${base}_${pos}`;
+  }
+  return station.code;
 }
 
 function checked(error: { message?: string; code?: string } | null) {
@@ -107,13 +116,14 @@ async function reconcile(admin: Admin, context: Context) {
     checked(error);
     const rows = (data ?? []) as Row[];
     const planIds = [...new Set(rows.map(row => row.plan_id).filter((id): id is string => Boolean(id)))];
-    const active = planIds.length ? await admin.from('plans_vol').select('id').in('id', planIds).in('statut', ACTIVE_PLANS) : { data: [], error: null };
+    const active = planIds.length ? await admin.from('plans_vol').select('id,route_ifr').in('id', planIds).in('statut', ACTIVE_PLANS) : { data: [], error: null };
     checked(active.error);
-    const activeIds = new Set((active.data ?? []).map(plan => plan.id));
+    const activeMap = new Map((active.data ?? []).map(plan => [plan.id, plan.route_ifr ?? '']));
     for (const row of rows) {
-      if (row.plan_id && !activeIds.has(row.plan_id)) continue;
+      if (row.plan_id && !activeMap.has(row.plan_id)) continue;
       const airport = typeof row.payload.airport === 'string' ? row.payload.airport : row.to_station;
-      const target = routeStation(context.stations, airport, row.kind === 'CLEARANCE' || ['WILCO', 'UNABLE', 'STANDBY'].includes(String(row.payload.response)));
+      const hintText = `${row.body}\n${row.plan_id ? activeMap.get(row.plan_id) ?? '' : ''}`;
+      const target = routeStation(context.stations, airport, row.kind === 'CLEARANCE' || ['WILCO', 'UNABLE', 'STANDBY'].includes(String(row.payload.response)), hintText);
       if (target) await apply(admin, context, 'assign', { message_id: row.id, expected_session_id: row.assigned_session_id, target_user_id: target.user_id, target_session_id: target.session_id });
     }
     if (rows.length < 100) break;
@@ -174,22 +184,34 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
     const row = await recipientMessage(admin, context, body.message_id);
 
     // Deliver the idempotent logical-ACK notification before recording the ACK.
-    // If sending fails, the receipt is not written and the controller can retry.
     if (context.mode === 'atc' && context.station && row.payload.sender_mode === 'pilot' && row.plan_id) {
       const { data: plan, error: planError } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
       checked(planError);
       if (!plan || !ACTIVE_PLANS.includes(plan.statut)) throw new CpdlcError('FLIGHT STATION NO LONGER ACTIVE', 409);
 
+      const isLogonRequest = /^LOGON REQUEST\b/i.test(row.body.trim());
+      const sectorCallsign = formatSectorCallsign(context.station);
       const notificationKey = `lack:${row.id}:${context.station.session_id}`;
       const existing = await admin.from('cpdlc_messages').select('id').eq('sender_user_id', context.userId).eq('client_request_id', notificationKey).maybeSingle();
       checked(existing.error);
       if (!existing.data) {
         await apply(admin, context, 'send', {
-          from_station: context.station.code, to_station: row.from_station,
+          from_station: sectorCallsign, to_station: row.from_station,
           sender_user_ids: [context.userId], recipient_user_ids: crew(plan),
           plan_id: plan.id, recipient_plan_id: null, client_request_id: notificationKey,
-          kind: 'SYSTEM', body: 'MSG RECEIVED STANDBY', status: 'STANDBY', response_required: false,
-          payload: { sender_mode: 'atc', recipient_mode: 'pilot', airport: context.station.code, sender_session_id: context.station.session_id, acknowledged_message_id: row.id },
+          kind: 'SYSTEM',
+          body: isLogonRequest
+            ? `LOGON ACCEPTED BY ${sectorCallsign}\nCURRENT DATA AUTHORITY ${sectorCallsign}`
+            : 'MSG RECEIVED STANDBY',
+          status: isLogonRequest ? 'CLEAR' : 'STANDBY',
+          response_required: false,
+          payload: {
+            sender_mode: 'atc',
+            recipient_mode: 'pilot',
+            airport: context.station.code,
+            sender_session_id: context.station.session_id,
+            acknowledged_message_id: row.id,
+          },
         });
       }
 
@@ -201,7 +223,6 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
 
     const ackId = await apply(admin, context, 'ack', { message_id: row.id });
 
-    // Persist the pilot's receipt as metadata only; do not alter operational status.
     if (context.mode === 'pilot' && row.payload.sender_mode === 'atc') {
       const { error } = await admin.from('cpdlc_messages').update({ payload: { ...row.payload, pilot_acknowledged: true } }).eq('id', row.id);
       checked(error);
@@ -223,13 +244,52 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
     if (!target) throw new CpdlcError('TARGET STATION OFFLINE', 409);
     if (target.session_id === context.station.session_id) throw new CpdlcError('ALREADY ASSIGNED TO THIS STATION');
     if (!routeStation([target], row.to_station, row.kind === 'CLEARANCE')) throw new CpdlcError('TARGET STATION DOES NOT COVER THIS AIRPORT');
-    return apply(admin, context, 'transfer', { message_id: row.id, client_request_id: requestId, target_user_id: target.user_id, target_session_id: target.session_id });
+
+    const transferId = await apply(admin, context, 'transfer', {
+      message_id: row.id,
+      client_request_id: requestId,
+      target_user_id: target.user_id,
+      target_session_id: target.session_id,
+    });
+
+    // Notifier automatiquement le pilote du changement d'autorité (NEXT DATA AUTHORITY)
+    if (row.plan_id) {
+      const { data: plan } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
+      if (plan && ACTIVE_PLANS.includes(plan.statut)) {
+        const nextAuthority = formatSectorCallsign(target);
+        const ndaKey = `nda:${row.id}:${target.session_id}`;
+        const existingNda = await admin.from('cpdlc_messages').select('id').eq('sender_user_id', context.userId).eq('client_request_id', ndaKey).maybeSingle();
+        if (!existingNda.data) {
+          await apply(admin, context, 'send', {
+            from_station: formatSectorCallsign(context.station),
+            to_station: row.from_station,
+            sender_user_ids: [context.userId],
+            recipient_user_ids: crew(plan),
+            plan_id: plan.id,
+            recipient_plan_id: null,
+            client_request_id: ndaKey,
+            kind: 'SYSTEM',
+            body: `NEXT DATA AUTHORITY ${nextAuthority}\nCURRENT DATA AUTHORITY ${nextAuthority}`,
+            status: 'CLEAR',
+            response_required: false,
+            payload: {
+              sender_mode: 'atc',
+              recipient_mode: 'pilot',
+              airport: target.code,
+              sender_session_id: target.session_id,
+            },
+          });
+        }
+      }
+    }
+
+    return transferId;
   }
   if (action === 'respond') return respond(admin, context, body, requestId);
   if (!['clearance', 'free_text', 'atis', 'weather'].includes(String(action))) throw new CpdlcError('UNKNOWN ACTION');
   if (action !== 'free_text' && !context.plan) throw new CpdlcError('PILOT STATION REQUIRED', 403);
   const init = action === 'clearance' ? validateInit(body.init) : null;
-  const from = context.plan ? await assertCallsign(admin, context.plan, init?.flight_no ?? body.flight_no) : context.station!.code;
+  const from = context.plan ? await assertCallsign(admin, context.plan, init?.flight_no ?? body.flight_no) : formatSectorCallsign(context.station!);
   const base = { from_station: from, sender_user_ids: context.plan ? crew(context.plan) : [context.userId], plan_id: context.plan?.id ?? null, client_request_id: requestId };
 
   if (action === 'atis' || action === 'weather') {
@@ -272,12 +332,14 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
   const to = init ? (init.station || init.dep) : stationCode(requiredText(body.to, 'DESTINATION STATION', 16));
   const text = init ? departureRequestText(init) : requiredText(body.text, 'TEXT');
   if (init || isAtcStationTarget(to)) {
-    const target = routeStation(context.stations, to, Boolean(init));
+    const hintText = `${text}\n${context.plan?.route_ifr ?? ''}`;
+    const target = routeStation(context.stations, to, Boolean(init), hintText);
     const fallback = await frequencyFallback(admin, to, target);
+    const isLogoff = /^LOGOFF NOTIFICATION\b/i.test(text.trim());
     return apply(admin, context, 'send', { ...base, to_station: to, recipient_user_ids: target ? [target.user_id] : [], assigned_session_id: target?.session_id ?? null,
-      kind: init ? 'CLEARANCE' : 'FREE_TEXT', body: text, status: target ? 'SENT' : 'STANDBY', response_required: true,
+      kind: init ? 'CLEARANCE' : 'FREE_TEXT', body: text, status: target ? 'SENT' : 'STANDBY', response_required: !isLogoff,
       deadline_at: new Date(Date.now() + (target ? 300_000 : 30_000)).toISOString(),
-      payload: { sender_mode: context.mode, recipient_mode: 'atc', sender_session_id: context.station?.session_id ?? null, airport: to, fallback_frequency: fallback } });
+      payload: { sender_mode: context.mode, recipient_mode: 'atc', sender_session_id: context.station?.session_id ?? null, airport: to.split('_')[0], fallback_frequency: fallback } });
   }
   if (init) throw new CpdlcError('INVALID CLEARANCE AIRPORT');
   if (!/^[A-Z0-9](?:[A-Z0-9-]{0,14}[A-Z0-9])$/.test(to)) throw new CpdlcError('INVALID STATION');
@@ -319,7 +381,7 @@ async function respond(admin: Admin, context: Context, body: Record<string, unkn
   let assigned: string | null = null;
   if (targetMode === 'atc') {
     const target = context.stations.find(session => session.session_id === parent.payload.sender_session_id)
-      ?? routeStation(context.stations, routingAirport, ['WILCO', 'UNABLE', 'STANDBY'].includes(response));
+      ?? routeStation(context.stations, routingAirport, ['WILCO', 'UNABLE', 'STANDBY'].includes(response), parent.body);
     recipientIds = target ? [target.user_id] : [];
     assigned = target?.session_id ?? null;
   } else {
@@ -330,7 +392,7 @@ async function respond(admin: Admin, context: Context, body: Record<string, unkn
   }
   const operationalReply = response === 'CLEAR' || (response === 'FREE_TEXT' && isAtc && isOperationalAtcInstruction(text));
   return apply(admin, context, 'reply', { message_id: parent.id, client_request_id: requestId,
-    from_station: context.plan ? parent.to_station : context.station!.code, to_station: parent.from_station,
+    from_station: context.plan ? parent.to_station : formatSectorCallsign(context.station!), to_station: parent.from_station,
     sender_user_ids: context.plan ? crew(context.plan) : [context.userId], recipient_user_ids: recipientIds,
     plan_id: context.plan?.id ?? parent.plan_id, recipient_plan_id: targetMode === 'pilot' ? parent.plan_id : null, assigned_session_id: assigned,
     kind: 'RESPONSE', body: text, status: response === 'FREE_TEXT' ? 'SENT' : response, response_required: operationalReply,
