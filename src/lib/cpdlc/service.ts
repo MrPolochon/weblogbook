@@ -184,40 +184,50 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
     const row = await recipientMessage(admin, context, body.message_id);
 
     if (context.mode === 'atc' && context.station && row.payload.sender_mode === 'pilot' && row.plan_id) {
-      const { data: plan, error: planError } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
-      checked(planError);
-      if (!plan || !ACTIVE_PLANS.includes(plan.statut)) throw new CpdlcError('FLIGHT STATION NO LONGER ACTIVE', 409);
+      const trimmedBody = row.body.trim();
+      const isLogonRequest = /^LOGON REQUEST\b/i.test(trimmedBody);
+      const isLogoff = /^LOGOFF NOTIFICATION\b/i.test(trimmedBody);
+      const isPositionReport = /^POSITION REPORT\b/i.test(trimmedBody);
+      const isPilotResponse = row.kind === 'RESPONSE';
 
-      const isLogonRequest = /^LOGON REQUEST\b/i.test(row.body.trim());
-      const sectorCallsign = formatSectorCallsign(context.station);
-      const notificationKey = `lack:${row.id}:${context.station.session_id}`;
-      const existing = await admin.from('cpdlc_messages').select('id').eq('sender_user_id', context.userId).eq('client_request_id', notificationKey).maybeSingle();
-      checked(existing.error);
-      if (!existing.data) {
-        await apply(admin, context, 'send', {
-          from_station: sectorCallsign, to_station: row.from_station,
-          sender_user_ids: [context.userId], recipient_user_ids: crew(plan),
-          plan_id: plan.id, recipient_plan_id: null, client_request_id: notificationKey,
-          kind: 'SYSTEM',
-          body: isLogonRequest
-            ? `LOGON ACCEPTED BY ${sectorCallsign}\nCURRENT DATA AUTHORITY ${sectorCallsign}`
-            : 'MSG RECEIVED STANDBY',
-          status: isLogonRequest ? 'CLEAR' : 'STANDBY',
-          response_required: false,
-          payload: {
-            sender_mode: 'atc',
-            recipient_mode: 'pilot',
-            airport: context.station.code,
-            sender_session_id: context.station.session_id,
-            acknowledged_message_id: row.id,
-          },
-        });
+      // N'envoyer une notification au DCDU que pour un LOGON ou une demande en attente de réponse ATC
+      const shouldNotifyPilot = isLogonRequest || (!isLogoff && !isPositionReport && !isPilotResponse && row.response_required);
+
+      if (shouldNotifyPilot) {
+        const { data: plan, error: planError } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
+        checked(planError);
+        if (!plan || !ACTIVE_PLANS.includes(plan.statut)) throw new CpdlcError('FLIGHT STATION NO LONGER ACTIVE', 409);
+
+        const sectorCallsign = formatSectorCallsign(context.station);
+        const notificationKey = `lack:${row.id}:${context.station.session_id}`;
+        const existing = await admin.from('cpdlc_messages').select('id').eq('sender_user_id', context.userId).eq('client_request_id', notificationKey).maybeSingle();
+        checked(existing.error);
+        if (!existing.data) {
+          await apply(admin, context, 'send', {
+            from_station: sectorCallsign, to_station: row.from_station,
+            sender_user_ids: [context.userId], recipient_user_ids: crew(plan),
+            plan_id: plan.id, recipient_plan_id: null, client_request_id: notificationKey,
+            kind: 'SYSTEM',
+            body: isLogonRequest
+              ? `LOGON ACCEPTED BY ${sectorCallsign}\nCURRENT DATA AUTHORITY ${sectorCallsign}`
+              : 'MSG RECEIVED STANDBY',
+            status: 'CLEAR',
+            response_required: false,
+            payload: {
+              sender_mode: 'atc',
+              recipient_mode: 'pilot',
+              airport: context.station.code,
+              sender_session_id: context.station.session_id,
+              acknowledged_message_id: row.id,
+            },
+          });
+        }
+
+        const { error: markerError } = await admin.from('cpdlc_messages')
+          .update({ payload: { ...row.payload, atc_lack_sent: true } })
+          .eq('id', row.id);
+        checked(markerError);
       }
-
-      const { error: markerError } = await admin.from('cpdlc_messages')
-        .update({ payload: { ...row.payload, atc_lack_sent: true } })
-        .eq('id', row.id);
-      checked(markerError);
     }
 
     const ackId = await apply(admin, context, 'ack', { message_id: row.id });
