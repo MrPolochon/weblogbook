@@ -183,7 +183,6 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
   if (action === 'ack') {
     const row = await recipientMessage(admin, context, body.message_id);
 
-    // Deliver the idempotent logical-ACK notification before recording the ACK.
     if (context.mode === 'atc' && context.station && row.payload.sender_mode === 'pilot' && row.plan_id) {
       const { data: plan, error: planError } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
       checked(planError);
@@ -243,7 +242,8 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
     const target = context.stations.find(session => session.session_id === uuid(body.session_id));
     if (!target) throw new CpdlcError('TARGET STATION OFFLINE', 409);
     if (target.session_id === context.station.session_id) throw new CpdlcError('ALREADY ASSIGNED TO THIS STATION');
-    if (!routeStation([target], row.to_station, row.kind === 'CLEARANCE')) throw new CpdlcError('TARGET STATION DOES NOT COVER THIS AIRPORT');
+    const coverageAirport = typeof row.payload.airport === 'string' && row.payload.airport ? row.payload.airport : row.to_station;
+    if (!routeStation([target], coverageAirport, row.kind === 'CLEARANCE')) throw new CpdlcError('TARGET STATION DOES NOT COVER THIS AIRPORT');
 
     const transferId = await apply(admin, context, 'transfer', {
       message_id: row.id,
@@ -252,7 +252,6 @@ export async function executeCommand(admin: Admin, context: Context, body: Recor
       target_session_id: target.session_id,
     });
 
-    // Notifier automatiquement le pilote du changement d'autorité (NEXT DATA AUTHORITY)
     if (row.plan_id) {
       const { data: plan } = await admin.from('plans_vol').select(PLAN_FIELDS).eq('id', row.plan_id).maybeSingle();
       if (plan && ACTIVE_PLANS.includes(plan.statut)) {
