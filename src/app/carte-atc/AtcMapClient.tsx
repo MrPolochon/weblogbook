@@ -370,10 +370,11 @@ export default function AtcMapClient() {
   const legendRef = useRef<HTMLDivElement>(null);
   /** FIR sans Center en ligne : affichage optionnel (bleu). */
   const [showOptionalFirs, setShowOptionalFirs] = useState(false);
+  /** NAT Tracks sans contrôleur IZOC en ligne : affichage optionnel. */
+  const [showOptionalNatTracks, setShowOptionalNatTracks] = useState(false);
   const [showAirports, setShowAirports] = useState(true);
   const [showWaypoints, setShowWaypoints] = useState(true);
   const [showVors, setShowVors] = useState(true);
-  const [showNatTracks, setShowNatTracks] = useState(true);
   const [pfMode, setPfMode] = useState(RADAR_ENABLED);
   const [pfMapAllowed, setPfMapAllowed] = useState(false);
 
@@ -561,13 +562,6 @@ export default function AtcMapClient() {
   const activeFlightsByNatTrack = useMemo(() => {
     const map: Record<string, RenderFlight[]> = {};
     for (const track of MAP_NAT_TRACKS) {
-      const tokens = new Set<string>([
-        `NAT${track.id}`,
-        `NAT-${track.id}`,
-        `TRACK${track.id}`,
-        ...track.points.map((p) => p.code.toUpperCase()),
-      ]);
-      // On privilégie les waypoints océaniques propres à la Track (p2, p3, ou couple p1+p4)
       const specificMidpoints = track.points.slice(1, -1).map((p) => p.code.toUpperCase());
       const entryCode = track.points[0].code.toUpperCase();
       const exitCode = track.points[track.points.length - 1].code.toUpperCase();
@@ -585,7 +579,6 @@ export default function AtcMapClient() {
       if (matching.length > 0) {
         map[track.id] = matching;
       }
-      void tokens;
     }
     return map;
   }, [renderedFlights]);
@@ -837,8 +830,8 @@ export default function AtcMapClient() {
                 );
               })}
 
-              {/* NAT Tracks IZOC (A–L) + trafic actif & secteur Oceanic responsable */}
-              {showNatTracks && MAP_NAT_TRACKS.map((track) => {
+              {/* NAT Tracks IZOC (A–L) — affichées uniquement si un contrôleur IZOC est en ligne (ou via option manuelle) */}
+              {(izocSectorByTrack.isOnline || showOptionalNatTracks) && MAP_NAT_TRACKS.map((track) => {
                 const svgPts = track.points.map((p) => ({
                   code: p.code,
                   x: p.x * 10.24,
@@ -1102,7 +1095,7 @@ export default function AtcMapClient() {
                 type="button"
                 onClick={() => setLayersOpen((o) => !o)}
                 className={`rounded-lg border p-2 backdrop-blur-sm transition-colors ${
-                  layersOpen || showOptionalFirs || !showAirports || !showWaypoints || !showVors || !showNatTracks
+                  layersOpen || showOptionalFirs || showOptionalNatTracks || !showAirports || !showWaypoints || !showVors
                     ? 'bg-sky-600/25 border-sky-500/50 text-sky-200'
                     : 'bg-slate-900/90 border-slate-700/50 text-slate-200 hover:bg-slate-800'
                 }`}
@@ -1142,15 +1135,15 @@ export default function AtcMapClient() {
             </div>
 
             {layersOpen && (
-              <div className="rounded-lg bg-slate-900/95 border border-slate-600/50 p-3 text-xs text-slate-200 shadow-xl backdrop-blur-sm w-[220px] space-y-3">
+              <div className="rounded-lg bg-slate-900/95 border border-slate-600/50 p-3 text-xs text-slate-200 shadow-xl backdrop-blur-sm w-[230px] space-y-3">
                 <p className="font-semibold text-slate-100">Couches carte</p>
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span>NAT Tracks (IZOC)</span>
+                  <span>NAT Tracks (hors IZOC)</span>
                   <input
                     type="checkbox"
                     className="accent-sky-500"
-                    checked={showNatTracks}
-                    onChange={(e) => setShowNatTracks(e.target.checked)}
+                    checked={showOptionalNatTracks}
+                    onChange={(e) => setShowOptionalNatTracks(e.target.checked)}
                   />
                 </label>
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -1190,7 +1183,7 @@ export default function AtcMapClient() {
                   />
                 </label>
                 <p className="text-[10px] leading-relaxed text-slate-500 border-t border-slate-700/50 pt-2">
-                  Les FIR avec une position Center en ligne restent affichés (style actuel), même si les autres FIR sont masqués.
+                  Les FIR avec un Center en ligne et les NAT Tracks lorsqu&apos;un poste IZOC est connecté s&apos;affichent automatiquement.
                 </p>
               </div>
             )}
