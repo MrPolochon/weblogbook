@@ -163,10 +163,8 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     }
   }, [data?.station, init.flight_no]);
 
-  // Reconstruction persistante de l'état LOGON à partir de l'historique des messages (survit aux refresh F5)
+  // Reconstruction persistante de l'état LOGON à partir de l'historique des messages (survit aux refresh F5 et aux TIMED_OUT)
   useEffect(() => {
-    if (!messages.length) return;
-    // messages est trié du plus récent au plus ancien
     let resolvedActive = '';
     let resolvedPending = '';
     for (const m of messages) {
@@ -177,7 +175,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       if (m.incoming && b.includes('CPDLC SERVICE TERMINATED')) {
         break;
       }
-      const ndaMatch = m.incoming ? b.match(/CURRENT DATA AUTHORITY\s+([A-Z0-9_]{4,12})/) : null;
+      const ndaMatch = m.incoming ? b.match(/CURRENT DATA AUTHORITY\s+([A-Z0-9_]{4,16})/) : null;
       if (ndaMatch) {
         resolvedActive = ndaMatch[1];
         break;
@@ -190,7 +188,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         if (m.status === 'TIMED_OUT' || m.status === 'REFUSED') {
           break;
         }
-        const stMatch = b.match(/\bSTATION\s+([A-Z0-9_]{4,12})/);
+        const stMatch = b.match(/\bSTATION\s+([A-Z0-9_]{4,16})/);
         resolvedPending = stMatch ? stMatch[1] : upper(m.to_station);
         break;
       }
@@ -202,6 +200,9 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     } else if (resolvedPending) {
       setPendingAtc(prev => (prev === resolvedPending ? prev : resolvedPending));
       setCurrentAtc('');
+    } else {
+      setCurrentAtc('');
+      setPendingAtc('');
     }
   }, [messages]);
 
@@ -225,7 +226,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
       action: 'free_text',
       plan_id: pid,
       flight_no: flightNo,
-      to: atc.split('_')[0],
+      to: atc,
       text: `LOGOFF NOTIFICATION\nFLT ${flightNo}`,
       client_request_id: crypto.randomUUID(),
     }).catch(() => {});
@@ -277,7 +278,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
           setSelcalAlert({ code: formatted, from: upper(newest.from_station) });
         }
       }
-      const ndaMatch = bodyUpper.match(/CURRENT DATA AUTHORITY\s+([A-Z0-9_]{4,12})/) || bodyUpper.match(/NEXT DATA AUTHORITY\s+([A-Z0-9_]{4,12})/);
+      const ndaMatch = bodyUpper.match(/CURRENT DATA AUTHORITY\s+([A-Z0-9_]{4,16})/) || bodyUpper.match(/NEXT DATA AUTHORITY\s+([A-Z0-9_]{4,16})/);
       if (ndaMatch) {
         const nextAtc = ndaMatch[1];
         setCurrentAtc(nextAtc);
@@ -417,7 +418,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
         selcal: selcalCode || undefined,
       });
       void execute(
-        { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: station.split('_')[0], text, client_request_id: crypto.randomUUID() },
+        { action: 'free_text', plan_id: planId, flight_no: init.flight_no, to: station, text, client_request_id: crypto.randomUUID() },
         'OCEANIC REQUEST SENT',
       );
     } catch (reason) {
@@ -428,7 +429,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
     const client_request_id = crypto.randomUUID();
     if (page === 'LOGON') {
       if (!init.flight_no) { setNotice('ENTER ATC FLT NBR'); return; }
-      if (!/^[A-Z0-9_]{4,12}$/.test(logonStation)) { setNotice('INVALID STATION FORMAT'); return; }
+      if (!/^[A-Z0-9_]{4,16}$/.test(logonStation)) { setNotice('INVALID STATION FORMAT'); return; }
       const targetAtc = logonStation;
       const lines = [`LOGON REQUEST`, `FLT ${init.flight_no}`, `STATION ${targetAtc}`];
       if (selcalCode) lines.push(`SELCAL ${selcalCode}`);
@@ -561,7 +562,7 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
           label: 'LOGOFF*',
           disabled: busy || unavailable,
           action: () => void execute(
-            { action: 'free_text', plan_id: planId, flight_no: init.flight_no || data?.station || 'PILOT', to: activeTarget.split('_')[0], text: `LOGOFF NOTIFICATION\nFLT ${init.flight_no || data?.station || ''}`, client_request_id: crypto.randomUUID() },
+            { action: 'free_text', plan_id: planId, flight_no: init.flight_no || data?.station || 'PILOT', to: activeTarget, text: `LOGOFF NOTIFICATION\nFLT ${init.flight_no || data?.station || ''}`, client_request_id: crypto.randomUUID() },
             'LOGOFF SENT',
             () => {
               activeLogonRef.current.currentAtc = '';
