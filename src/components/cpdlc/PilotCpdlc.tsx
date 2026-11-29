@@ -157,8 +157,9 @@ export default function PilotCpdlc({ planId }: { planId: string }) {
 
   // Pré-remplir le callsign depuis le plan de vol actif
   useEffect(() => {
-    if (data?.station && !init.flight_no) {
-      setInit(prev => ({ ...prev, flight_no: prev.flight_no || data.station }));
+    const stationCallsign = data?.station;
+    if (stationCallsign && !init.flight_no) {
+      setInit(prev => ({ ...prev, flight_no: prev.flight_no || stationCallsign }));
     }
   }, [data?.station, init.flight_no]);
 
