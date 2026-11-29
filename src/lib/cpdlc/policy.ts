@@ -11,6 +11,65 @@ export const ACTIVE_PLANS = ['depose', 'en_attente', 'en_attente_copilote', 'acc
 export const OCEANIC_STATIONS = new Set(['IZOC']);
 const SELCAL_ALLOWED = new Set('ABCDEFGHJKLMPQRS'.split(''));
 
+const NAT_TRACK_WAYPOINTS: Record<string, string[]> = {
+  A: ['ENDER', '32N13W', '35N12W', 'TUDEP'],
+  B: ['REDNR', '35N10W', '32N11W', 'ENDER'],
+  C: ['KENED', '31N09W', '35N07W', 'JOOPY'],
+  D: ['KENED', '31N07W', '35N05W', 'ALLRY'],
+  E: ['STRAX', '35N03W', '31N05W', 'KENED'],
+  F: ['SETHR', '30N02W', '35N02E', 'TALIS'],
+  G: ['CAMEL', '30N01E', 'SETHR'],
+  H: ['SETHR', '20N00W', '29N03E', 'CYRIL'],
+  I: ['CYRIL', '27N05E', '25N02E', 'ATPEV'],
+  J: ['ATPEV', '24N02E', '25N05E', '26N10E'],
+  K: ['25N10E', '24N05E', '23N02E', 'ATPEV'],
+  L: ['JAMSI', '22N02E', '23N05E', '24N10E'],
+};
+
+const OCEANIC_SECTOR_SPLITS: Record<number, string[][]> = {
+  1: [['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']],
+  2: [
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+    ['H', 'I', 'J', 'K', 'L'],
+  ],
+  3: [
+    ['A', 'B', 'C', 'D'],
+    ['E', 'F', 'G'],
+    ['H', 'I', 'J', 'K', 'L'],
+  ],
+  4: [
+    ['A', 'B', 'C', 'D'],
+    ['E', 'F', 'G'],
+    ['H', 'I'],
+    ['J', 'K', 'L'],
+  ],
+  5: [
+    ['A', 'B'],
+    ['C', 'D', 'E'],
+    ['F', 'G'],
+    ['H', 'I'],
+    ['J', 'K', 'L'],
+  ],
+};
+
+export function inferNatTrackFromText(rawText?: string | null): string | null {
+  if (!rawText) return null;
+  const upper = rawText.toUpperCase();
+  const trackMatch = upper.match(/\b(?:NAT\s*(?:TRACK\s*)?|TRACK\s+)([A-L])\b/);
+  if (trackMatch) return trackMatch[1];
+
+  const words = new Set(upper.split(/[^A-Z0-9]+/).filter(Boolean));
+  for (const [trackId, pts] of Object.entries(NAT_TRACK_WAYPOINTS)) {
+    const midpoints = pts.slice(1, -1);
+    if (midpoints.some(mp => words.has(mp))) return trackId;
+    if (words.has(pts[0]) && words.has(pts[pts.length - 1])) return trackId;
+  }
+  for (const [trackId, pts] of Object.entries(NAT_TRACK_WAYPOINTS)) {
+    if (pts.some(pt => words.has(pt))) return trackId;
+  }
+  return null;
+}
+
 export function isOceanicPosition(position: string): boolean {
   const p = position.trim().toLowerCase();
   return p === 'oceanic' || p.startsWith('oceanic ');
@@ -131,7 +190,7 @@ function positionRank(position: string): number {
   return 999;
 }
 
-export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean): CpdlcStation | null {
+export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean, hintText?: string | null): CpdlcStation | null {
   const target = airport.trim().toUpperCase();
   const exact = stations.find(s => {
     const code = s.code.trim().toUpperCase();
@@ -143,6 +202,24 @@ export function routeStation(stations: CpdlcStation[], airport: string, _clearan
 
   const baseAirport = target.split('_')[0];
   const candidates = stations.filter(s => isSupportedAtcPosition(s.position) && coversAirport(s, baseAirport));
+
+  // Routage sectorisé intelligent pour IZOC Oceanic 1..5 selon la NAT Track / le point d'entrée
+  if (OCEANIC_STATIONS.has(baseAirport) && candidates.length > 1) {
+    const orderedOceanics = [...candidates].sort((a, b) =>
+      a.position.localeCompare(b.position, undefined, { numeric: true }),
+    );
+    const trackId = inferNatTrackFromText(hintText);
+    if (trackId) {
+      const count = Math.min(orderedOceanics.length, 5);
+      const splits = OCEANIC_SECTOR_SPLITS[count] ?? OCEANIC_SECTOR_SPLITS[1];
+      const sectorIndex = splits.findIndex(tracks => tracks.includes(trackId));
+      if (sectorIndex >= 0 && orderedOceanics[sectorIndex]) {
+        return orderedOceanics[sectorIndex];
+      }
+    }
+    return orderedOceanics[0];
+  }
+
   candidates.sort((a, b) => {
     const priority = positionRank(a.position) - positionRank(b.position);
     if (priority) return priority;
