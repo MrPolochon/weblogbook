@@ -24,10 +24,12 @@ test('official assignments match the current ATC and AFIS allocations',()=>{
  assert.equal(directory.getOfficialFrequency('IBLT','Delivery'),null);
  assert.equal(directory.getOfficialFrequency('IJAF','Tower'),null,'do not invent an ATC assignment for an AFIS airport');
 });
-test('every airport has a distinct valid RAMP frequency, separate from ATC and AFIS',()=>{
+test('every physical airport has a distinct valid RAMP frequency, separate from ATC and AFIS',()=>{
  const ramp=Object.values(directory.RAMP_FREQUENCIES);
- assert.equal(new Set(ramp).size,airports.length);
- for(const airport of airports)assert.ok(directory.RAMP_FREQUENCIES[airport.code],airport.code);
+ const physicalAirports=airports.filter(airport=>airport.code!=='IZOC');
+ assert.equal(new Set(ramp).size,physicalAirports.length);
+ for(const airport of physicalAirports)assert.ok(directory.RAMP_FREQUENCIES[airport.code],airport.code);
+ assert.equal(directory.RAMP_FREQUENCIES.IZOC,undefined,'oceanic HF sector is not a physical airport ramp');
  const atc=new Set(directory.OFFICIAL_VHF_ASSIGNMENTS.filter(row=>row.position!=='RAMP').map(row=>row.frequency));
  for(const frequency of ramp){assert.ok(frequencies.isValidVhfFrequency(frequency));assert.ok(!atc.has(frequency));}
  for(const row of directory.OFFICIAL_VHF_ASSIGNMENTS)assert.ok(frequencies.isValidVhfFrequency(row.frequency),JSON.stringify(row));

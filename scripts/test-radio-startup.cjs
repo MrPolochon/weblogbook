@@ -33,7 +33,7 @@ test('production window and both Radio menu entries are gated until updater conf
     loadFile(file) { this.urls.push(file); return Promise.resolve(); }
     isDestroyed() { return false; }
   }
-  const app = Object.assign(new EventEmitter(), { whenReady: () => Promise.resolve(), getVersion: () => '1.5.7' });
+  const app = Object.assign(new EventEmitter(), { requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), getVersion: () => '1.5.8' });
   const Menu = { buildFromTemplate: rows => rows, setApplicationMenu: rows => { menu = rows; }, getApplicationMenu: () => ({ getMenuItemById: () => undefined }) };
   load('vhf-radio-app/electron/main.ts', { electron: { app, BrowserWindow, Menu }, './ptt': { installPtt: () => {} }, './startup': startup,
     './updates': { installDesktopUpdates: (_window, callback, url) => { notify = callback; assert.equal(url, startup.startupUrl); return { install: () => installs++ }; } } });

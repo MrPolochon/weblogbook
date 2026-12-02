@@ -47,7 +47,7 @@ test('packaged Electron may use bearer authentication but opaque origins cannot 
   assert.equal(response.headers.get('access-control-allow-origin'),'null');
   assert.equal(response.headers.get('vary'),'Origin');
 });
-test('server signs a one-minute ticket accepted by the Worker without exposing SFU secrets',async()=>{
+test('server signs the configured one-hour ticket accepted by the Worker without exposing SFU secrets',async()=>{
   const keys=['CLOUDFLARE_REALTIME_URL','CLOUDFLARE_REALTIME_SECRET'];
   const before=keys.map(k=>process.env[k]);
   process.env.CLOUDFLARE_REALTIME_URL='wss://radio.test/connect';
@@ -59,7 +59,7 @@ test('server signs a one-minute ticket accepted by the Worker without exposing S
     const {verifyTicket}=await import('../realtime-worker/src/ticket.mjs');
     const claims=await verifyTicket(body.token,process.env.CLOUDFLARE_REALTIME_SECRET);
     assert.equal(claims.canPublish,false); assert.equal(body.canPublish,false);
-    assert.equal(claims.sub,'pilot');assert.equal(claims.room,'vhf-118935');assert.equal(claims.exp-claims.iat,60);
+    assert.equal(claims.sub,'pilot');assert.equal(claims.room,'vhf-118935');assert.equal(claims.exp-claims.iat,3600);
     assert.deepEqual(Object.keys(body).sort(),['canPublish','protocol','provider','token','url']);
     assert.ok(!JSON.stringify(body).includes(process.env.CLOUDFLARE_REALTIME_SECRET));
   } finally { keys.forEach((key,i)=>{if(before[i]===undefined) delete process.env[key];else process.env[key]=before[i];}); }

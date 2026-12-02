@@ -52,9 +52,9 @@ test('manual vectors and direct departures never acquire a misleading SID suffix
 
 test('closed ATC panel still signals unacknowledged incoming messages, not sent or ACKed rows', () => {
   inbox = { messages: [
-    { id: '1', created_at: '2026-11-26T12:00:00Z', incoming: true, acknowledged: false, status: 'UNABLE' },
-    { id: '2', created_at: '2026-11-26T11:00:00Z', incoming: true, acknowledged: true, status: 'STANDBY' },
-    { id: '3', created_at: '2026-11-26T10:00:00Z', incoming: false, acknowledged: false, status: 'SENT' },
+    { id: '1', payload: {}, from_station: 'DLH324', to_station: 'IRFD', kind: 'FREE_TEXT', body: 'UNABLE', created_at: '2026-11-26T12:00:00Z', incoming: true, acknowledged: false, status: 'UNABLE' },
+    { id: '2', payload: {}, from_station: 'DLH324', to_station: 'IRFD', kind: 'FREE_TEXT', body: 'STANDBY', created_at: '2026-11-26T11:00:00Z', incoming: true, acknowledged: true, status: 'STANDBY' },
+    { id: '3', payload: {}, from_station: 'IRFD', to_station: 'DLH324', kind: 'FREE_TEXT', body: 'CONTACT TOWER', created_at: '2026-11-26T10:00:00Z', incoming: false, acknowledged: false, status: 'SENT' },
   ] };
   const html = renderToStaticMarkup(React.createElement(panel.default));
   assert.match(html, /aria-expanded="false"/);
@@ -81,16 +81,16 @@ test('selected message replaces a long inbox and terminal requests expose no inv
     finally { if (previous === undefined) delete global.document; else global.document = previous; }
   }
   const pending = renderSelected();
-  assert.match(pending, /BACK TO INBOX/);
+  assert.match(pending, /aria-label="Selected message"/);
   assert.match(pending, /CLEARANCE REQUEST/);
   assert.doesNotMatch(pending, /<table/);
   assert.match(pending, /> REPLY<\/button>/);
-  assert.match(pending, />TRANSFER<\/button>/);
+  assert.match(pending, /> TRANSFER<\/button>/);
   for (const status of ['CLEAR', 'REFUSED']) {
     message.status = status;
     const answered = renderSelected();
     assert.match(answered, /ALREADY BEEN ANSWERED/);
-    assert.doesNotMatch(answered, /> REPLY<\/button>|>TRANSFER<\/button>/);
+    assert.doesNotMatch(answered, /> REPLY<\/button>|> TRANSFER<\/button>/);
   }
 });
 

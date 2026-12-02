@@ -16,76 +16,25 @@ export async function DELETE(
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
     if (profile?.role !== 'admin') return NextResponse.json({ error: 'Réservé aux admins' }, { status: 403 });
 
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+      return NextResponse.json({ error: 'Identifiant de compagnie invalide' }, { status: 400 });
+    }
     const admin = createAdminClient();
-    
-    // Vérifier s'il y a des dépendances avant de supprimer
-    const { count: employes } = await admin
-      .from('compagnie_employes')
-      .select('*', { count: 'exact', head: true })
-      .eq('compagnie_id', id);
-    
-    if (employes && employes > 0) {
-      // Supprimer d'abord les employés
-      await admin.from('compagnie_employes').delete().eq('compagnie_id', id);
+    // A failed dependency cleanup must roll back the entire deletion.
+    const { data, error } = await admin.rpc('delete_company_admin', { p_actor: user.id, p_company: id });
+    if (error) {
+      console.error('Atomic company deletion:', error.code, error.message);
+      if (['PGRST202', '42883', '42P01'].includes(error.code)) {
+        return NextResponse.json({ error: 'Suppression indisponible : la migration de suppression des compagnies doit être appliquée.' }, { status: 503 });
+      }
+      if (error.code === '42501') return NextResponse.json({ error: 'Réservé aux admins' }, { status: 403 });
+      if (error.code === 'P0001') return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json({ error: 'La suppression a été annulée. Aucune donnée n’a été supprimée. Réessayez ou contactez le support.' }, { status: 409 });
     }
-
-    // Supprimer les hubs
-    await admin.from('compagnie_hubs').delete().eq('compagnie_id', id);
-    
-    // Supprimer les tarifs de liaisons
-    await admin.from('tarifs_liaisons').delete().eq('compagnie_id', id);
-    
-    // Supprimer les avions de la compagnie (ils retournent à l'inventaire ou sont supprimés)
-    await admin.from('compagnie_avions').delete().eq('compagnie_id', id);
-    
-    // Supprimer les vols ferry
-    await admin.from('vols_ferry').delete().eq('compagnie_id', id);
-    
-    // Supprimer les invitations de recrutement
-    await admin.from('compagnie_invitations').delete().eq('compagnie_id', id);
-    
-    // Supprimer les annonces du marché (hangar_market)
-    await admin.from('hangar_market').delete().eq('compagnie_vendeur_id', id);
-    await admin.from('hangar_market').update({ compagnie_acheteur_id: null }).eq('compagnie_acheteur_id', id);
-    
-    // Supprimer les prêts bancaires
-    await admin.from('prets_bancaires').delete().eq('compagnie_id', id);
-    
-    // Supprimer les plans de vol de la compagnie
-    await admin.from('plans_vol').delete().eq('compagnie_id', id);
-    
-    // Récupérer le compte Felitz de l'entreprise pour nettoyer les références
-    const { data: compteEntreprise } = await admin
-      .from('felitz_comptes')
-      .select('id')
-      .eq('compagnie_id', id)
-      .eq('type', 'entreprise')
-      .single();
-    
-    if (compteEntreprise) {
-      // Supprimer/Mettre à null les sanctions IFSA qui référencent ce compte
-      await admin
-        .from('ifsa_sanctions')
-        .update({ compte_destination_id: null })
-        .eq('compte_destination_id', compteEntreprise.id);
-      
-      // Supprimer les transactions Felitz liées à ce compte
-      await admin.from('felitz_transactions').delete().eq('compte_id', compteEntreprise.id);
-      
-      // Supprimer les messages/chèques destinés à ce compte
-      await admin
-        .from('messages')
-        .update({ cheque_destinataire_compte_id: null })
-        .eq('cheque_destinataire_compte_id', compteEntreprise.id);
+    if (!data || data.ok !== true) {
+      return NextResponse.json({ error: 'La suppression n’a pas pu être confirmée. Rechargez la liste avant de réessayer.' }, { status: 503 });
     }
-    
-    // Supprimer le compte Felitz de l'entreprise
-    await admin.from('felitz_comptes').delete().eq('compagnie_id', id).eq('type', 'entreprise');
-    
-    // Enfin, supprimer la compagnie
-    const { error } = await admin.from('compagnies').delete().eq('id', id);
-    if (error) return NextResponse.json({ error: 'Erreur lors de la suppression' }, { status: 400 });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(data);
   } catch (e) {
     console.error('Compagnie delete error:', e);
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });

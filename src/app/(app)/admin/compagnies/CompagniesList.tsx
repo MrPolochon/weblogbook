@@ -35,7 +35,8 @@ export default function CompagniesList({ compagnies, pilotes }: { compagnies: C[
   const [editing, setEditing] = useState<string | null>(null);
 
   async function handleDelete(id: string, nom: string) {
-    if (!confirm(`Supprimer « ${nom} » ? Le nom restera affiché sur les vols déjà enregistrés.`)) return;
+    if (deleting) return;
+    if (!confirm(`Supprimer « ${nom} » et ses données de gestion (flotte, employés, compte bancaire) ? Les vols et historiques de vol seront conservés. Les plans de vol et transferts actifs doivent d’abord être terminés ou annulés.`)) return;
     setDeleting(id);
     try {
       const res = await fetch(`/api/compagnies/${id}`, { method: 'DELETE' });
@@ -44,6 +45,7 @@ export default function CompagniesList({ compagnies, pilotes }: { compagnies: C[
         toast.error(data.error || 'Erreur lors de la suppression');
         return;
       }
+      toast.success('Compagnie supprimée. Les historiques de vol sont conservés.');
       startTransition(() => router.refresh());
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erreur lors de la suppression');
@@ -93,7 +95,8 @@ export default function CompagniesList({ compagnies, pilotes }: { compagnies: C[
                 </Link>
             <button
               onClick={() => handleDelete(c.id, c.nom)}
-              disabled={deleting === c.id}
+              disabled={deleting !== null}
+              aria-label={`Supprimer la compagnie ${c.nom}`}
               className="rounded p-1.5 text-slate-400 hover:bg-slate-700/50 hover:text-red-400 disabled:opacity-50"
             >
               <Trash2 className="h-4 w-4" />

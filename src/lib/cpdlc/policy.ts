@@ -190,7 +190,7 @@ function positionRank(position: string): number {
   return 999;
 }
 
-export function routeStation(stations: CpdlcStation[], airport: string, _clearance: boolean, hintText?: string | null): CpdlcStation | null {
+export function routeStation(stations: CpdlcStation[], airport: string, clearance: boolean, hintText?: string | null): CpdlcStation | null {
   const target = airport.trim().toUpperCase();
   const exact = stations.find(s => {
     const code = s.code.trim().toUpperCase();
@@ -198,7 +198,9 @@ export function routeStation(stations: CpdlcStation[], airport: string, _clearan
     const posRaw = s.position.trim().toUpperCase();
     return isSupportedAtcPosition(s.position) && (code === target || `${code}_${pos}` === target || `${code}_${posRaw}` === target);
   });
-  if (exact) return exact;
+  // A qualified station selects a position. A bare airport still needs the
+  // normal role/age routing, regardless of the input array's order.
+  if (target.includes('_')) return exact ?? null;
 
   const baseAirport = target.split('_')[0];
   const candidates = stations.filter(s => isSupportedAtcPosition(s.position) && coversAirport(s, baseAirport));
@@ -220,11 +222,13 @@ export function routeStation(stations: CpdlcStation[], airport: string, _clearan
   }
 
   candidates.sort((a, b) => {
-    const priority = positionRank(a.position) - positionRank(b.position);
-    if (priority) return priority;
+    if (clearance) {
+      const priority = positionRank(a.position) - positionRank(b.position);
+      if (priority) return priority;
 
-    const local = Number(b.code.split('_')[0] === baseAirport) - Number(a.code.split('_')[0] === baseAirport);
-    if (local) return local;
+      const local = Number(b.code.split('_')[0] === baseAirport) - Number(a.code.split('_')[0] === baseAirport);
+      if (local) return local;
+    }
 
     return Date.parse(a.started_at) - Date.parse(b.started_at) || a.session_id.localeCompare(b.session_id);
   });

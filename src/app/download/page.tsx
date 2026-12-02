@@ -137,6 +137,12 @@ export default function DownloadPage() {
             })}
           </div>
 
+          <div className="mt-6 rounded-xl border border-blue-800 bg-blue-950/20 p-5 text-sm text-slate-300">
+            <h3 className="font-semibold text-blue-200 mb-2">Windows — raccourci introuvable</h3>
+            <p>Si Windows indique que « VHF Radio.exe » a été déplacé ou supprimé, ferme la radio puis relance l’installateur Windows avec le bouton Télécharger ci-dessus. Il réinstalle l’application et ses raccourcis. Ne déplace pas le fichier EXE seul hors de son dossier d’installation.</p>
+            <p className="mt-2">Si le problème revient, vérifie l’historique de protection de Windows et transmets au support la version installée et l’emplacement du raccourci. Ne désactive pas ton antivirus.</p>
+          </div>
+
           <div className="mt-6 rounded-xl border border-emerald-800 bg-emerald-950/20 p-5 text-sm text-slate-300">
             <h3 className="font-semibold text-emerald-200 mb-2">Radio Android — version bêta</h3>
             <p>Connecte-toi avec ton compte WebLogBook, règle la fréquence en attente puis bascule-la pour te connecter. Sans plan de vol actif, tu peux écouter en OBS.</p>

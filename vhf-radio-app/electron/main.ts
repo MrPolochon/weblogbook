@@ -74,15 +74,25 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  createWindow();
-});
+// Several processes must not compete for the same automatic installation.
+const primaryInstance = app.requestSingleInstanceLock();
+if (!primaryInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  app.whenReady().then(createWindow);
+}
 
 app.on('window-all-closed', () => {
   app.quit();
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (primaryInstance && BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 

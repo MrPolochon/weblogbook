@@ -1,5 +1,6 @@
 appId: com.weblogbook.vhf-radio
 productName: VHF Radio
+executableName: VHF Radio
 copyright: Copyright © 2026 WebLogbook
 
 asar: false
@@ -20,8 +21,9 @@ win:
 nsis:
   oneClick: true
   allowToChangeInstallationDirectory: false
-  createDesktopShortcut: true
+  createDesktopShortcut: always
   createStartMenuShortcut: true
+  shortcutName: VHF Radio
 
 files:
   - dist/**/*

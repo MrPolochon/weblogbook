@@ -31,6 +31,10 @@ test('clearances follow role priority across TMA coverage; texts choose oldest c
   assert.equal(policy.coversAirport(center,'IGAR'),true);
   assert.equal(policy.coversAirport(approach,'IGAR'),true);
   assert.equal(policy.coversAirport(approach,'ILKL'),false);
+  assert.equal(policy.routeStation([tower,delivery,approach], 'IRFD_APP',true),approach);
+  assert.equal(policy.routeStation([tower,delivery], 'IRFD_APP',true),null);
+  const oceanicOne=station('IZOC','Oceanic 1',1),oceanicTwo=station('IZOC','Oceanic 2',2);
+  assert.equal(policy.routeStation([oceanicOne,oceanicTwo], 'IZOC',true,'NAT L'),oceanicTwo);
 });
 test('manual init and clearance validation preserves exact squawk and uppercase accentless text',()=>{
   assert.equal(policy.displayText('Clairancé à départ'), 'CLAIRANCE A DEPART');
@@ -233,7 +237,7 @@ test('departure request preserves manual fields and formats the same message for
  const init=policy.validateInit({flight_no:'swr193t',dep:'LSZH',dest:'EKCH',gate:'A48',atis_id:'i',aircraft_type:'A320',station:'LSZH',text:'prêt au départ'});
  assert.equal(policy.departureRequestText(init),'DEPARTURE REQUEST\nORIG/DEST LSZH/EKCH\nATC CALLSIGN SWR193T\nGATE NUMBER A48\nATIS ID I\nPRET AU DEPART\nA/C TYPE A320\nSTATION LSZH');
  assert.throws(()=>policy.validateInit({...init,atis_id:'AB'}),/ATIS ID FORMAT/);
- assert.throws(()=>policy.validateInit({...init,station:'ABC'}),/FOUR OR FIVE LETTERS REQUIRED/);
+ assert.throws(()=>policy.validateInit({...init,station:'ABC'}),/INVALID STATION FORMAT/);
  assert.equal(policy.validateInit({...init,station:'FXZZA'}).station,'FXZZA');
  const minimal=policy.validateInit({flight_no:'F-XZZA',dep:'IPPH',dest:'ILKL'});
  assert.match(policy.departureRequestText(minimal),/STATION IPPH$/);
