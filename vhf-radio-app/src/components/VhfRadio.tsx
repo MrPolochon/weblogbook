@@ -181,7 +181,7 @@ export default function VhfRadio({
   const playback = useRef(new RadioPlayback());
   const [volume, setVolume] = useState(1);
   const volumeRef = useRef(1);
-  const attachedAudioRef = useRef>(new Map());
+  const attachedAudioRef = useRef(new Map<string, HTMLAudioElement>());
   const hfStaticRef = useRef<HfStaticBed | null>(null);
 
   /* ── PTT ── */
