@@ -19,6 +19,7 @@ win:
   artifactName: VHF-Radio-Setup-${version}.${ext}
 
 nsis:
+  include: scripts/installer.nsh
   oneClick: true
   allowToChangeInstallationDirectory: false
   createDesktopShortcut: always

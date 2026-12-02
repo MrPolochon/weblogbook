@@ -24,10 +24,12 @@ function Install-And-CheckRadio {
 
 Install-And-CheckRadio
 # Reinstalling must repair a removed or stale shortcut, not retain its old target.
-$radioBrokenShortcut = $radioShortcutShell.CreateShortcut($radioDesktopShortcut)
-$radioBrokenShortcut.TargetPath = Join-Path $env:TEMP 'missing-radio/VHF Radio.exe'
-$radioBrokenShortcut.Save()
+foreach ($radioShortcutPath in @($radioDesktopShortcut, $radioMenuShortcut)) {
+  $radioBrokenShortcut = $radioShortcutShell.CreateShortcut($radioShortcutPath)
+  $radioBrokenShortcut.TargetPath = Join-Path $env:TEMP 'missing-radio/VHF Radio.exe'
+  $radioBrokenShortcut.Save()
+}
 Install-And-CheckRadio
-Remove-Item -LiteralPath $radioDesktopShortcut
+Remove-Item -LiteralPath $radioDesktopShortcut, $radioMenuShortcut
 Install-And-CheckRadio
 Write-Output "VHF Radio $radioVersion : installation, raccourci cassé et raccourci supprimé vérifiés."

@@ -45,10 +45,9 @@ jobs:
 
   windows-radio:
     name: Windows radio installer
-    needs: quality
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         working-directory: vhf-radio-app
@@ -66,6 +65,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify Windows installation and shortcut repair
         shell: pwsh
+        timeout-minutes: 5
         run: ./scripts/test-windows-installer.ps1
       - uses: actions/upload-artifact@v4
         with:
@@ -74,8 +74,23 @@ jobs:
             vhf-radio-app/release/*.exe
             vhf-radio-app/release/*.blockmap
             vhf-radio-app/release/latest.yml
-      - name: Publish tested Windows installer
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  publish-windows:
+    name: Publish tested Windows installer
+    needs: [quality, windows-radio]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: vhf-radio-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VHF-Radio-Windows
+          path: vhf-radio-app/release
+      - name: Publish verified installer and update metadata
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
