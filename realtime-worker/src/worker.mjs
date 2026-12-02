@@ -169,7 +169,9 @@ export class RadioRoom {
         seen.add(peer.id);
         // Une piste distante expirée ou refusée ne doit jamais couper le WebSocket ni les autres pilotes
         if (track.errorCode) {
-          const peerWs = this.members().find(other => this.state(other)?.id === peer.id);
+          // An empty track can start carrying audio later; keep it retryable.
+          const peerWs = track.errorCode === 'empty_track_error' ? null
+            : this.members().find(other => this.state(other)?.id === peer.id);
           if (peerWs) {
             const peerState = this.state(peerWs);
             if (peerState && peerState.published) {

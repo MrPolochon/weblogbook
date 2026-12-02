@@ -12,9 +12,10 @@ function ticket(overrides = {}) {
     iat: now, exp: now + 60, jti: 'abcdefghijklmnop', ...overrides })).toString('base64url');
   return `${header}.${body}.${createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url')}`;
 }
-test('tickets are signed, room-bound, short-lived and audience checked', async () => {
+test('tickets are signed, room-bound, lifetime-bounded and audience checked', async () => {
   assert.equal((await verifyTicket(ticket(), secret)).room, 'vhf-118935');
-  for (const invalid of [ticket({ exp: now - 1 }), ticket({ exp: now + 3600 }), ticket({ aud: 'other' }), ticket({ room: '../private' }), ticket().slice(0, -4) + 'AAAA']) {
+  assert.equal((await verifyTicket(ticket({ exp: now + 3600 }), secret)).exp, now + 3600);
+  for (const invalid of [ticket({ exp: now - 1 }), ticket({ exp: now + 3661 }), ticket({ aud: 'other' }), ticket({ room: '../private' }), ticket().slice(0, -4) + 'AAAA']) {
     await assert.rejects(verifyTicket(invalid, secret));
   }
   await assert.rejects(verifyTicket(ticket(), 'different-secret-at-least-32-characters'));
