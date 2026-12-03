@@ -1,5 +1,7 @@
 'use client';
 import LoginChristmasVideo from '@/components/LoginChristmasVideo';
+import ChristmasSnowfall from '@/components/ChristmasSnowfall';
+import './christmas.css';
 import MajorEventBanner from '@/components/MajorEventBanner';
 
 import React, { Suspense, useEffect, useRef, useState, useMemo, useTransition } from 'react';
@@ -426,10 +428,11 @@ function LoginPageContent() {
 
 
   return (
-    <div className="login-shell min-h-dvh relative flex items-center justify-center px-4 py-3 overflow-x-hidden bg-slate-950">
+    <div className="login-shell christmas-login min-h-dvh relative flex items-center justify-center px-4 py-3 overflow-x-hidden bg-slate-950">
       <MajorEventBanner login />
       {fond}
       <LoginChristmasVideo />
+      <ChristmasSnowfall />
       
 
       
@@ -437,6 +440,7 @@ function LoginPageContent() {
         {messageParam === 'discord-not-linked' && <p role="alert" className="rounded-lg bg-red-950/70 p-3 text-sm text-red-200">Ce Discord n’est lié à aucun compte. Connectez-vous avec votre identifiant puis liez Discord depuis votre profil.</p>}
         {/* Logo / Titre */}
         <div className="login-heading text-center mb-3">
+          <span className="christmas-greeting">Joyeuses fêtes · PTFS France</span>
           <div
             className="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 mb-3 sm:mb-4  overflow-hidden"
             style={{ border: '1px solid rgba(56,130,255,0.3)', borderRadius: '12px', background: 'rgba(56,130,255,0.15)' }}
@@ -672,7 +676,7 @@ function LoginPageContent() {
 
         {/* Étape : mot de passe oublié */}
         {step === 'forgot' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
             <h2 className="text-lg font-semibold text-slate-200 mb-2">Mot de passe oublié</h2>
             <p className="text-slate-400 text-sm mb-4">Indiquez votre identifiant de connexion ou l&apos;adresse email enregistrée sur votre compte.</p>
             <div className="space-y-4">
@@ -750,7 +754,7 @@ function LoginPageContent() {
 
         {/* Étape : réinitialisation avec token (lien reçu par email) */}
         {step === 'reset' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
             <h2 className="text-lg font-semibold text-slate-200 mb-2">Nouveau mot de passe</h2>
             <p className="text-slate-400 text-sm mb-4">Choisissez un nouveau mot de passe (au moins 8 caractères).</p>
             <form
@@ -843,7 +847,7 @@ function LoginPageContent() {
 
         {/* Étape : choix Email ou Biométrie */}
         {step === 'verify' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
             <h2 className="text-lg font-semibold text-slate-200 mb-2">Vérification de connexion</h2>
             <p className="text-slate-400 text-sm mb-4">
               {forceEmail
@@ -894,7 +898,7 @@ function LoginPageContent() {
 
         {/* Étape : proposition d'enregistrement passkey après validation email */}
         {step === 'passkey-offer' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
             <div className="flex items-center gap-2 text-emerald-300 mb-3">
               <Fingerprint className="h-5 w-5" />
               <h2 className="text-lg font-semibold">Connexion validée</h2>
@@ -942,7 +946,7 @@ function LoginPageContent() {
 
         {/* Étape : aucun email défini → demander d'ajouter un email */}
         {step === 'email' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
             <p className="text-slate-300 text-sm mb-4">
               Aucune adresse email n&apos;est enregistrée pour ce compte. Indiquez votre email ci-dessous : un code de confirmation vous sera envoyé. Une fois le code saisi, votre email sera enregistré et utilisé à chaque connexion.
             </p>
@@ -981,7 +985,7 @@ function LoginPageContent() {
 
         {/* Étape : saisie du code (email déjà défini ou venant d'être saisi) */}
         {step === 'code' && (
-          <div className="card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
             <div className="flex items-center gap-2 text-slate-300 mb-4">
               <Mail className="h-5 w-5 text-sky-400" />
               <p className="text-sm">

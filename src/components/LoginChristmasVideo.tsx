@@ -83,10 +83,10 @@ export default function LoginChristmasVideo() {
     <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
       <div ref={container} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
         style={{ width: 'max(100vw, 177.78vh)', height: 'max(100vh, 56.25vw)' }} />
-      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/45 via-slate-950/55 to-slate-950/80" />
+      <div className="absolute inset-0 bg-gradient-to-b from-emerald-950/60 via-slate-950/65 to-emerald-950/90" />
     </div>
-    <label className="fixed bottom-3 right-3 z-30 flex items-center gap-3 rounded-xl border border-white/15 bg-slate-950/85 px-4 py-3 text-xs text-white shadow-lg backdrop-blur-md">
-      <span>Volume</span>
+    <div className="christmas-music-control">
+      <span>Musique de Noël</span>
       <input aria-label="Volume de la musique" type="range" min="10" max="100" step="1" value={volume}
         className="w-28 accent-emerald-400 sm:w-36" onChange={event => {
           const requested = Number(event.target.value);
@@ -95,7 +95,7 @@ export default function LoginChristmasVideo() {
           if (!activated.current) startSound();
         }} />
       <span className="w-9 text-right tabular-nums">{volume} %</span>
-    </label>
+    </div>
   </>;
 }
 
