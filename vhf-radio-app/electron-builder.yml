@@ -28,6 +28,7 @@ nsis:
   installerLanguages: [fr_FR]
   language: '1036'
   installerIcon: build/installer.ico
+  installerSidebar: build/installerSidebar.bmp
   uninstallerIcon: build/installer.ico
   runAfterFinish: true
   createDesktopShortcut: always
