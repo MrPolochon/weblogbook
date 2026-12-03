@@ -23,18 +23,33 @@
 .christmas-login .login-heading h1 { font-size: clamp(25px, 5vw, 32px); letter-spacing: -.035em; }
 .christmas-login .login-heading p { color: #e7d9b6; }
 .christmas-login::before {
-  content: ''; position: absolute; z-index: 3; top: 0; left: 0; right: 0; height: 5px;
+  content: ''; position: fixed; z-index: 3; top: 0; left: 0; right: 0; height: 5px;
   pointer-events: none;
   background: repeating-linear-gradient(90deg, #dcba72 0 12px, #27674c 12px 42px, #ae394c 42px 54px, #27674c 54px 84px);
   box-shadow: 0 2px 18px #e4c77922;
+  animation: christmas-garland-blink 3.2s ease-in-out infinite;
 }
 .christmas-greeting {
   display: flex; align-items: center; justify-content: center; gap: 12px;
   margin: 0 0 16px; color: #f0d69b; font-size: 11px; font-weight: 600;
   letter-spacing: .16em; text-transform: uppercase;
+  text-shadow: 0 0 5px #f8d77c66, 0 0 16px #e9b84b33;
+  animation: christmas-gold-twinkle 4.8s ease-in-out infinite;
 }
 .christmas-greeting::before, .christmas-greeting::after {
   content: ''; width: 28px; height: 1px; background: #dfc18b88;
+  box-shadow: 0 0 7px #edc66188;
+  animation: christmas-gold-twinkle 3.6s ease-in-out infinite alternate;
+}
+.christmas-greeting::after { animation-delay: -1.8s; }
+@keyframes christmas-gold-twinkle {
+  0%, 100% { color: #e8c77e; text-shadow: 0 0 4px #f8d77c55, 0 0 12px #e9b84b22; }
+  35%, 65% { color: #fff1bf; text-shadow: 0 0 7px #ffe6aacc, 0 0 18px #efc35f88, 0 0 30px #dfaa3b44; }
+  50% { color: #ffe4a0; text-shadow: 0 0 5px #ffe6aa99, 0 0 14px #efc35f55; }
+}
+@keyframes christmas-garland-blink {
+  0%, 100% { opacity: .55; filter: brightness(.9); box-shadow: 0 2px 8px #e4c77933; }
+  50% { opacity: 1; filter: brightness(1.65); box-shadow: 0 2px 14px #e4c77999, 0 4px 28px #e4c77955; }
 }
 .christmas-login .login-card {
   overflow: hidden; padding: 24px; border: 1px solid #d8bf7d55;
@@ -91,4 +106,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .christmas-snow { display: none; }
+  .christmas-login::before, .christmas-greeting, .christmas-greeting::before, .christmas-greeting::after { animation: none; }
 }
