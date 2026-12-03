@@ -60,35 +60,35 @@
 .christmas-login .login-links a { border-color: #d8bf7d33; background: #0b241dd9; }
 .christmas-snow { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .christmas-snowflake {
-  position: absolute; top: -15px; border-radius: 50%; background: #f4fbff;
-  opacity: .65; box-shadow: 0 0 5px #d9f4ff66;
+  position: absolute; top: -30px; color: #f0f8ff;
   animation: christmas-snow-fall linear infinite;
 }
 @keyframes christmas-snow-fall {
-  from { transform: translate3d(0, -15px, 0); }
-  to { transform: translate3d(var(--snow-drift), calc(100dvh + 30px), 0); }
+  from { transform: translate3d(0, -30px, 0); }
+  to { transform: translate3d(var(--snow-drift), calc(100dvh + 60px), 0); }
 }
-.christmas-snow[data-paused="true"] .christmas-snowflake { animation-play-state: paused; }
-.christmas-snow-control, .christmas-music-control {
+.christmas-snow-sway { display: block; width: 100%; height: 100%; animation: christmas-snow-sway var(--snow-sway-duration) ease-in-out infinite alternate; animation-delay: var(--snow-delay); }
+.christmas-snow-crystal { display: block; width: 100%; height: 100%; animation: christmas-snow-turn 14s linear infinite alternate; animation-delay: var(--snow-delay); }
+.christmas-snow-grain { display: block; width: 100%; height: 100%; border-radius: 50%; background: currentColor; filter: blur(.7px); }
+@keyframes christmas-snow-sway { from { transform: translateX(calc(var(--snow-sway) * -1)); } to { transform: translateX(var(--snow-sway)); } }
+@keyframes christmas-snow-turn { from { transform: rotate(0); } to { transform: rotate(var(--snow-turn)); } }
+.christmas-music-control {
   position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 30;
   display: flex; align-items: center; gap: 10px; min-height: 44px;
   border: 1px solid #d8bf7d44; border-radius: 14px; background: #071d17ed;
   padding: 10px 14px; color: #f1e4c5; font-size: 12px; backdrop-filter: blur(12px);
 }
-.christmas-snow-control { left: 16px; }
 .christmas-music-control { right: 16px; flex-wrap: wrap; justify-content: center; }
 .christmas-music-control button { min-height: 30px; }
 .christmas-music-control input { width: 90px; accent-color: #dfc18b; }
-.christmas-snow-control:focus-visible, .christmas-music-control :focus-visible { outline: 2px solid #dfc18b; outline-offset: 4px; }
+.christmas-music-control :focus-visible { outline: 2px solid #dfc18b; outline-offset: 4px; }
 @media (max-width: 540px) {
-  .login-shell.christmas-login { padding-bottom: 140px; }
+  .login-shell.christmas-login { padding-bottom: 90px; }
   .christmas-login .login-card { padding: 18px; }
-  .christmas-snowflake:nth-child(n+25) { display: none; }
-  .christmas-snow-control { left: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); padding: 8px; font-size: 11px; gap: 5px; }
+  .christmas-snowflake:nth-child(n+34) { display: none; }
   .christmas-music-control { left: 8px; right: 8px; padding: 8px; gap: 10px; font-size: 11px; }
   .christmas-music-control input { width: 64px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .christmas-snow { display: none; }
-  .christmas-snow-control { display: none; }
 }
