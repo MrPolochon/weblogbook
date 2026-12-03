@@ -22,7 +22,9 @@ function createWindow() {
       backgroundThrottling: false,
     },
     autoHideMenuBar: false,
-    icon: path.join(__dirname, '..', 'public', 'icon.png'),
+    icon: app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(__dirname, '..', 'build', 'icon.png'),
   });
 
   const window = mainWindow;

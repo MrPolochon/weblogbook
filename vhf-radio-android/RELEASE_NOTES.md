@@ -1,4 +1,9 @@
-VHF Radio Android 1.2.0 bêta 4 : placement libre du PTT et réception plus forte.
+VHF Radio Android 1.2.0 bêta 5 : nouvelle icône PTFS France.
+
+- Nouvelle icône de l’application, adaptée aux différentes tailles d’écran et aux lanceurs à icônes rondes.
+- Mise à jour avec la même signature : les réglages et la position de la bulle sont conservés.
+
+Fonctionnalités conservées depuis la bêta 4 :
 
 - Fais glisser la poignée « Déplacer » ou la bulle réduite où tu veux. Le déplacement n'active pas le microphone.
 - Boutons « PTT à gauche » et « PTT à droite » dans la COM BOX.

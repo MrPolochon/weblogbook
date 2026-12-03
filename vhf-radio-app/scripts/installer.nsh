@@ -1,3 +1,9 @@
+!macro customWelcomePage
+  !define MUI_WELCOMEPAGE_TITLE "Bienvenue dans VHF Radio"
+  !define MUI_WELCOMEPAGE_TEXT "Cet assistant installe VHF Radio et crée ses raccourcis sur le Bureau et dans le menu Démarrer.$\r$\n$\r$\nVous pouvez choisir le dossier d’installation. Pour réparer une installation existante, relancez simplement cet assistant."
+  !insertmacro MUI_PAGE_WELCOME
+!macroend
+
 !macro customInstall
   # electron-builder preserves existing shortcuts during updates, even when
   # their target is broken. Recreate our own links after the EXE is installed.
