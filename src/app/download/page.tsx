@@ -21,8 +21,8 @@ export default function DownloadPage() {
       platform: 'Android',
       icon: Smartphone,
       description: 'Radio VHF avec bulle push-to-talk au-dessus de Roblox. Android 8 et plus.',
-      version: 'v1.2.0 bêta 4',
-      downloadUrl: 'https://github.com/MrPolochon/weblogbook/releases/download/android-v1.2.0-beta.4/VHF-Radio-Android-1.2.0-beta.4.apk',
+      version: 'v1.2.0 bêta 5',
+      downloadUrl: 'https://github.com/MrPolochon/weblogbook/releases/download/android-v1.2.0-beta.5/VHF-Radio-Android-1.2.0-beta.5.apk',
       color: 'from-green-500 to-emerald-600',
       bgColor: 'bg-emerald-950/30',
       borderColor: 'border-emerald-800',
@@ -33,8 +33,8 @@ export default function DownloadPage() {
       platform: 'Windows',
       icon: Monitor,
       description: 'WebLogBook et radio VHF avec push-to-talk global pour Windows 10/11',
-      version: 'v1.5.8 — Disponible',
-      downloadUrl: 'https://github.com/MrPolochon/weblogbook/releases/download/v1.5.8/VHF-Radio-Setup-1.5.8.exe',
+      version: 'v1.5.9 — Disponible',
+      downloadUrl: 'https://github.com/MrPolochon/weblogbook/releases/download/v1.5.9/VHF-Radio-Setup-1.5.9.exe',
       color: 'from-blue-500 to-indigo-600',
       bgColor: 'bg-blue-950/30',
       borderColor: 'border-blue-800',
@@ -138,8 +138,9 @@ export default function DownloadPage() {
           </div>
 
           <div className="mt-6 rounded-xl border border-blue-800 bg-blue-950/20 p-5 text-sm text-slate-300">
-            <h3 className="font-semibold text-blue-200 mb-2">Windows — raccourci introuvable</h3>
-            <p>Si Windows indique que « VHF Radio.exe » a été déplacé ou supprimé, ferme la radio puis relance l’installateur Windows avec le bouton Télécharger ci-dessus. Il réinstalle l’application et ses raccourcis. Ne déplace pas le fichier EXE seul hors de son dossier d’installation.</p>
+            <h3 className="font-semibold text-blue-200 mb-2">Installer ou réparer VHF Radio sur Windows</h3>
+            <p>Télécharge le fichier, ouvre-le puis suis l’assistant en français. Choisis le dossier d’installation et termine avec « Lancer VHF Radio ». Tu retrouveras ensuite l’application sur le Bureau et dans le menu Démarrer, avec le logo PTFS France.</p>
+            <p className="mt-2">Si Windows indique que « VHF Radio.exe » a été déplacé ou supprimé, ferme la radio puis relance l’installateur Windows avec le bouton Télécharger ci-dessus. Il réinstalle l’application et ses raccourcis. Ne déplace pas le fichier EXE seul hors de son dossier d’installation.</p>
             <p className="mt-2">Si le problème revient, vérifie l’historique de protection de Windows et transmets au support la version installée et l’emplacement du raccourci. Ne désactive pas ton antivirus.</p>
           </div>
 
@@ -149,7 +150,7 @@ export default function DownloadPage() {
             <p className="mt-2">Pour parler depuis Roblox, active PTT dans la radio, autorise le microphone puis la bulle flottante. Fais glisser « Déplacer » ou la bulle réduite où tu veux : sa position est mémorisée. Utilise un autre appareil pour le cockpit Discord.</p>
             <p className="mt-2">Réception amplifiée à 200 % par défaut, réglable jusqu&apos;à 300 % dans la COM BOX.</p>
             <p className="mt-2">L&apos;application recherche les nouvelles versions au lancement. Utilise « Mettre à jour », puis éteins la radio avec OFF pour installer la mise à jour et confirmer dans Android.</p>
-            <p className="mt-2 text-slate-400">Depuis la bêta 3, mets à jour directement sans désinstaller. Si tu utilises encore la bêta 1 ou 2, désinstalle-la une dernière fois : les versions récentes conservent la même signature permanente. Les essais audio sur téléphone restent à valider. <a href="https://github.com/MrPolochon/weblogbook/releases/tag/android-v1.2.0-beta.4" className="text-emerald-300 underline hover:text-emerald-200">Détails de la version</a></p>
+            <p className="mt-2 text-slate-400">Depuis la bêta 3, mets à jour directement sans désinstaller. Si tu utilises encore la bêta 1 ou 2, désinstalle-la une dernière fois : les versions récentes conservent la même signature permanente. Les essais audio sur téléphone restent à valider. <a href="https://github.com/MrPolochon/weblogbook/releases/tag/android-v1.2.0-beta.5" className="text-emerald-300 underline hover:text-emerald-200">Détails de la version</a></p>
           </div>
 
           {apps[0].available && <>
