@@ -19,7 +19,7 @@ function Install-And-CheckRadio {
     if ([IO.Path]::GetFileName($radioShortcut.TargetPath) -ne 'VHF Radio.exe') { throw 'Nom du programme installé inattendu.' }
     $radioInstalledPackage = Join-Path (Split-Path $radioShortcut.TargetPath) 'resources/app/package.json'
     $radioInstalledIcon = Join-Path (Split-Path $radioShortcut.TargetPath) 'resources/icon.png'
-    if (-not (Test-Path -LiteralPath $radioInstalledIcon -PathType Leaf)) { throw 'Icône du programme absente de l’installation.' }
+    if (-not (Test-Path -LiteralPath $radioInstalledIcon -PathType Leaf)) { throw "Icône du programme absente de l'installation." }
     if ((Get-Content -LiteralPath $radioInstalledPackage -Raw | ConvertFrom-Json).version -ne $radioVersion) { throw 'La version installée ne correspond pas à la release.' }
   }
 }
