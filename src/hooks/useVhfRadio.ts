@@ -97,6 +97,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const [powered, setPowered] = useState(false);
   const roomRef = useRef<Room | null>(null);
   const micRef = useRef<Microphone | null>(null);
+  const pendingCaptureRef = useRef<{ context: AudioContext; stream: MediaStream | null } | null>(null);
   const generation = useRef(0);
   const micRequest = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -137,9 +138,17 @@ export function useVhfRadio(participantName: string, observer = false) {
 
   const dismissSelcal = useCallback(() => setSelcalAlert(null), []);
 
+  const cancelPendingCapture = useCallback(() => {
+    const capture = pendingCaptureRef.current;
+    pendingCaptureRef.current = null;
+    capture?.stream?.getTracks().forEach(track => track.stop());
+    if (capture) void capture.context.close().catch(() => {});
+  }, []);
+
   const cleanup = useCallback(() => {
     generation.current++;
     micRequest.current++;
+    cancelPendingCapture();
     abortRef.current?.abort();
     abortRef.current = null;
     soundRef.current?.close();
@@ -163,7 +172,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     setConnection(ConnectionState.Disconnected);
     setParticipants([]);
     setAudioBlocked(false);
-  }, []);
+  }, [cancelPendingCapture]);
 
   const disconnect = useCallback(() => {
     poweredRef.current = false;
@@ -190,6 +199,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const setMicMode = useCallback(async (next: RadioMicMode, deviceId = '') => {
     const room = roomRef.current;
     const requestId = ++micRequest.current;
+    cancelPendingCapture();
     gate.current!.setMode('muted');
     setMode('muted');
     setPreparingMic(false);
@@ -216,11 +226,14 @@ export function useVhfRadio(participantName: string, observer = false) {
     try {
       if (!micRef.current) {
         context = new AudioContext();
+        const capture = { context, stream: null as MediaStream | null };
+        pendingCaptureRef.current = capture;
         // Start unlocking audio during the click, but do not delay the permission prompt.
         void context.resume().catch(() => {});
         const captured = await requestRadioMicrophone(deviceId, current);
         stream = captured.stream;
         if (!current()) { stream.getTracks().forEach(t => t.stop()); await context.close(); return; }
+        capture.stream = stream;
         await context.resume();
         if (!current()) { stream.getTracks().forEach(t => t.stop()); await context.close(); return; }
         if (captured.usedDefault) setMicNotice('Le microphone sélectionné est indisponible. Le microphone par défaut est utilisé.');
@@ -279,9 +292,10 @@ export function useVhfRadio(participantName: string, observer = false) {
         setError(radioMicrophoneError(cause));
       }
     } finally {
+      if (pendingCaptureRef.current?.context === context) pendingCaptureRef.current = null;
       if (requestId === micRequest.current) setPreparingMic(false);
     }
-  }, []);
+  }, [cancelPendingCapture]);
 
   const connect = useCallback(async (target: string, retry = false) => {
     if (!isValidVhfFrequency(target)) { setError('Fréquence VHF invalide.'); return; }
