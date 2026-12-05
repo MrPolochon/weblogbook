@@ -3,11 +3,12 @@ import { createClient } from '@/lib/supabase/server';
 import { FolderOpen } from 'lucide-react';
 import Link from 'next/link';
 import DocumentTree from '@/components/DocumentTree';
+import DocumentsLoadError from '@/components/DocumentsLoadError';
 
 export default async function DocumentsPage() {
   const supabase = await createClient();
 
-  const { data: sections } = await supabase
+  const { data: sections, error } = await supabase
     .from('document_sections')
     .select(`
       id, nom, ordre, parent_id,
@@ -24,7 +25,7 @@ export default async function DocumentsPage() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-100">Documents</h1>
         <p className="text-sm text-slate-400 mt-1">
-          {totalFiles} document(s) disponible(s) au téléchargement
+          {error ? 'Liste temporairement indisponible' : `${totalFiles} document(s) disponible(s) au téléchargement`}
         </p>
       </div>
 
@@ -54,7 +55,7 @@ export default async function DocumentsPage() {
         </Link>
       </div>
 
-      {!sections || sections.length === 0 ? (
+      {error ? <DocumentsLoadError retryHref="/documents" /> : !sections || sections.length === 0 ? (
         <div className="text-center py-16 border-2 border-dashed border-slate-700/50 rounded-xl">
           <FolderOpen className="h-12 w-12 text-slate-600 mx-auto mb-3" />
           <p className="text-slate-400 font-medium">Aucun document disponible</p>

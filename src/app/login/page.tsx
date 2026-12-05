@@ -867,6 +867,8 @@ function LoginPageContent() {
                   setSubmitting(true);
                   try {
                     await beginEmailVerificationFlow();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Impossible d’envoyer le code. Réessayez.');
                   } finally {
                     setSubmitting(false);
                   }
@@ -1096,5 +1098,3 @@ export default function LoginPage() {
     </Suspense>
   );
 }
-
-

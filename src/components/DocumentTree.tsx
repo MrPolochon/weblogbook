@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import {
   FolderOpen, FolderClosed, FileText, File, Image as ImageIcon, Download,
   FileSpreadsheet, FileArchive, ChevronRight, ChevronDown,
@@ -137,8 +136,10 @@ function FolderNodeView({ node, depth, theme }: { node: TreeNode; depth: number;
             <ul className="ml-6">
               {files.map((f) => (
                 <li key={f.id}>
-                  <Link
+                  <a
                     href={`/api/documents/download/${f.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors group ${tc.fileHover}`}
                     style={{ paddingLeft: `${20 + indent}px` }}
                   >
@@ -150,7 +151,7 @@ function FolderNodeView({ node, depth, theme }: { node: TreeNode; depth: number;
                       <span className={`text-xs shrink-0 ${tc.fileSize}`}>{formatSize(f.taille_bytes)}</span>
                     ) : null}
                     <Download className={`h-4 w-4 transition-colors shrink-0 ${tc.downloadIcon}`} />
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>
