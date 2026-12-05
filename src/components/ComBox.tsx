@@ -151,6 +151,11 @@ export default function ComBox({ participantName, station, placement = 'floating
   useEffect(() => {
     if (!capturingShortcut) return;
     const down = (event: KeyboardEvent) => {
+      if (isRadioTypingTarget(event.target)) {
+        pendingShortcut.current = null;
+        setCapturingShortcut(false);
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.repeat || event.isComposing) return;
@@ -160,6 +165,11 @@ export default function ComBox({ participantName, station, placement = 'floating
       setShortcutError('');
     };
     const up = (event: KeyboardEvent) => {
+      if (isRadioTypingTarget(event.target)) {
+        pendingShortcut.current = null;
+        setCapturingShortcut(false);
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       const chosen = pendingShortcut.current;
@@ -192,7 +202,10 @@ export default function ComBox({ participantName, station, placement = 'floating
     };
     const up = (event: KeyboardEvent) => {
       // Release even after focus moves into an input.
-      if (event.code === shortcut) { event.preventDefault(); release('keyboard'); }
+      if (event.code === shortcut) {
+        if (!isRadioTypingTarget(event.target)) event.preventDefault();
+        release('keyboard');
+      }
     };
     window.addEventListener('keydown', down, true);
     window.addEventListener('keyup', up, true);
@@ -225,10 +238,17 @@ export default function ComBox({ participantName, station, placement = 'floating
 
   useEffect(() => {
     if (!navigator.mediaDevices) return;
-    const refresh = () => navigator.mediaDevices.enumerateDevices().then(devices => setInputs(devices.filter(d => d.kind === 'audioinput'))).catch(() => {});
+    let disposed = false;
+    const refresh = () => navigator.mediaDevices.enumerateDevices().then(devices => {
+      if (disposed) return;
+      const microphones = devices.filter(d => d.kind === 'audioinput');
+      setInputs(microphones);
+      // Device IDs can change after reconnecting a headset or granting permission.
+      setInputId(selected => microphones.some(d => d.deviceId === selected) ? selected : '');
+    }).catch(() => {});
     void refresh();
     navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
+    return () => { disposed = true; navigator.mediaDevices.removeEventListener('devicechange', refresh); };
   }, [radio.micReady]);
 
   function tune() {
@@ -301,6 +321,7 @@ export default function ComBox({ participantName, station, placement = 'floating
           </button>}
           {radio.mode === 'open' && <p className="mb-3 rounded-lg bg-red-950 p-2 text-xs text-red-200">Micro ouvert : toutes tes paroles partent vers la fréquence, y compris celles destinées au cockpit Discord.</p>}
           {radio.preparingMic && <p role="status" className="mb-2 text-xs text-sky-300">Activation du microphone…</p>}
+          {radio.micNotice && <p role="status" className="mb-2 text-xs text-amber-200">{radio.micNotice}</p>}
           <label className="mb-3 flex items-center gap-3 text-xs">Volume radio
             <input aria-label="Volume radio" className="min-w-0 flex-1" type="range" min="0" max={desktop ? 2 : 1} step="0.05" value={radio.volume} onChange={e => radio.setVolume(Number(e.target.value))} />
             <span>{Math.round(radio.volume * 100)} %</span>

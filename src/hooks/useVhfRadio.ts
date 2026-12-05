@@ -7,6 +7,7 @@ import { RadioPlayback } from '@/lib/radio-playback';
 import { radioDesktop } from '@/lib/radio-desktop';
 import { RadioSquelch } from '@/lib/radio-squelch';
 import { RadioMicMode, RadioTransmission } from '@/lib/radio-transmission';
+import { requestRadioMicrophone, radioMicrophoneError } from '@/lib/radio-microphone';
 
 const OCEANIC_HF_FREQUENCY = '136.750';
 
@@ -112,6 +113,7 @@ export function useVhfRadio(participantName: string, observer = false) {
   const [preparingMic, setPreparingMic] = useState(false);
   const [micReady, setMicReady] = useState(false);
   const [error, setError] = useState('');
+  const [micNotice, setMicNotice] = useState('');
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [participants, setParticipants] = useState<{ id: string; name: string; speaking: boolean }[]>([]);
   const [volume, setVolumeState] = useState(0.8);
@@ -148,6 +150,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     setMode('muted');
     setPreparingMic(false);
     setMicReady(false);
+    setMicNotice('');
     if (micRef.current) stopMicrophone(micRef.current);
     micRef.current = null;
     const room = roomRef.current;
@@ -190,6 +193,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     gate.current!.setMode('muted');
     setMode('muted');
     setPreparingMic(false);
+    setMicNotice('');
     if (next === 'muted') {
       gate.current!.setReady(false);
       setMicReady(false);
@@ -212,12 +216,14 @@ export function useVhfRadio(participantName: string, observer = false) {
     try {
       if (!micRef.current) {
         context = new AudioContext();
-        await context.resume();
-        stream = await navigator.mediaDevices.getUserMedia({ audio: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
-        }, video: false });
+        // Start unlocking audio during the click, but do not delay the permission prompt.
+        void context.resume().catch(() => {});
+        const captured = await requestRadioMicrophone(deviceId, current);
+        stream = captured.stream;
         if (!current()) { stream.getTracks().forEach(t => t.stop()); await context.close(); return; }
+        await context.resume();
+        if (!current()) { stream.getTracks().forEach(t => t.stop()); await context.close(); return; }
+        if (captured.usedDefault) setMicNotice('Le microphone sélectionné est indisponible. Le microphone par défaut est utilisé.');
         const source = context.createMediaStreamSource(stream);
         const gain = context.createGain();
         gain.gain.value = 0;
@@ -269,7 +275,8 @@ export function useVhfRadio(participantName: string, observer = false) {
       if (current()) {
         gate.current!.reset();
         setMicReady(false);
-        setError(cause instanceof Error ? `Microphone indisponible : ${cause.message}` : 'Microphone indisponible.');
+        setMicNotice('');
+        setError(radioMicrophoneError(cause));
       }
     } finally {
       if (requestId === micRequest.current) setPreparingMic(false);
@@ -411,7 +418,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     effectsRef.current = enabled; setEffectsState(enabled); soundRef.current?.setEnabled(enabled);
   }, []);
 
-  return { powered, effects, setEffects, receiveOnly, connection, frequency, mode, transmitting, preparingMic, micReady, error, audioBlocked,
+  return { powered, effects, setEffects, receiveOnly, connection, frequency, mode, transmitting, preparingMic, micReady, micNotice, error, audioBlocked,
     participants, volume, setVolume, connect, disconnect, setMicMode, resumeAudio,
     press, release, releaseAll, selcalAlert, dismissSelcal,
   };

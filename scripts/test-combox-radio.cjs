@@ -90,6 +90,7 @@ function hookHarness({ joinError, observer=false } = {}) {
     '@/lib/radio-playback': load('src/lib/radio-playback.ts'),
     '@/lib/radio-desktop': { radioDesktop: () => undefined },
     '@/lib/radio-transmission': { RadioTransmission },
+    '@/lib/radio-microphone': load('src/lib/radio-microphone.ts'),
     '@/lib/radio-squelch': { RadioSquelch: class { setEnabled(){} setTransmit(){} setReceive(){} close(){} setVolume(){} async resume(){} } },
   });
   return { rooms, render() { cursor = 0; return useVhfRadio('DLH123', observer); } };
