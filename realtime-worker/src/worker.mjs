@@ -118,7 +118,15 @@ export class RadioRoom {
     }).finally(() => { const n = (this.queued.get(ws) || 1) - 1; if (n) this.queued.set(ws, n); else this.queued.delete(ws); });
   }
   async handle(ws, s, action, p) {
-    if (action === 'ping') return {};
+    if (action === 'ping') {
+      // Older Workers could mark an established publisher as unpublished after
+      // another listener's failed pull. Recycle that stranded session so existing
+      // clients reconnect instead of remaining silently unreachable after an upgrade.
+      if (s.canPublish === true && s.pubSession && s.published === false && Date.now() - s.createdAt > 60_000) {
+        throw new Error('Publication audio interrompue. Reconnexion nécessaire.');
+      }
+      return {};
+    }
     if (action === 'hello') {
       if (s.hello) throw new Error('Already joined');
       s.hello = true;
@@ -162,31 +170,22 @@ export class RadioRoom {
       }, 'POST', false, true);
       const seen = new Set();
       const tracks = [];
-      let invalidatedPeer = false;
       for (const track of result.tracks || []) {
         const peer = peers.find(other => other.id === track.trackName && other.pubSession === track.sessionId);
         if (!peer || seen.has(peer.id)) throw new Error('Unexpected subscription');
         seen.add(peer.id);
         // Une piste distante expirée ou refusée ne doit jamais couper le WebSocket ni les autres pilotes
         if (track.errorCode) {
-          // An empty track can start carrying audio later; keep it retryable.
-          const peerWs = track.errorCode === 'empty_track_error' ? null
-            : this.members().find(other => this.state(other)?.id === peer.id);
-          if (peerWs) {
-            const peerState = this.state(peerWs);
-            if (peerState && peerState.published) {
-              peerState.published = false;
-              this.save(peerWs, peerState);
-              invalidatedPeer = true;
-            }
-          }
+          // A failed pull belongs to this receiver. It is not evidence that the
+          // publisher stopped sending. Globally unpublishing here makes every
+          // listener drop the speaker, who cannot publish again without reconnecting.
+          // Leave this subscription absent so a later reconcile can retry it.
           continue;
         }
         if (typeof track.mid !== 'string') throw new Error('Unexpected subscription');
         s.subscriptions[peer.id] = track.mid;
         tracks.push({ peerId: peer.id, mid: track.mid });
       }
-      if (invalidatedPeer) this.broadcast();
       if (seen.size !== peers.length) throw new Error('Incomplete subscription');
       if (!tracks.length && !result.sessionDescription) {
         s.pending = false;
@@ -239,3 +238,4 @@ export class RadioRoom {
     if (this.members().length || tickets.size) await this.ctx.storage.setAlarm(Date.now() + 60_000);
   }
 }
+
