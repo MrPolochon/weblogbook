@@ -169,6 +169,16 @@ test('canceling key capture does not replace a saved binding or transmit', t => 
   assert.equal(h.storage.size, 0); assert.deepEqual(h.calls.press, []);
 });
 
+test('typing in a field cancels shortcut recording without consuming the keystroke', t => {
+  const h = harness(t); h.open(); h.button('Définir une touche').props.onClick(); h.flush();
+  const target = { tagName: 'INPUT' };
+  const down = h.window.dispatch('keydown', { code: 'KeyA', key: 'a', target }); h.flush();
+  const up = h.window.dispatch('keyup', { code: 'KeyA', key: 'a', target }); h.flush();
+  assert.equal(down.defaultPrevented, undefined); assert.equal(down.stopped, undefined);
+  assert.equal(up.defaultPrevented, undefined); assert.equal(h.storage.size, 0);
+  assert.deepEqual(h.calls.press, []);
+});
+
 test('native PTT registration stays enabled when the compact panel closes', t => {
   const configured = [];
   const desktop = { configure: async key => { configured.push(key); return true; }, onPtt: () => () => {} };

@@ -90,6 +90,7 @@ function hookHarness({ joinError, observer=false } = {}) {
     '@/lib/radio-playback': load('src/lib/radio-playback.ts'),
     '@/lib/radio-desktop': { radioDesktop: () => undefined },
     '@/lib/radio-transmission': { RadioTransmission },
+    '@/lib/radio-microphone': load('src/lib/radio-microphone.ts'),
     '@/lib/radio-squelch': { RadioSquelch: class { setEnabled(){} setTransmit(){} setReceive(){} close(){} setVolume(){} async resume(){} } },
   });
   return { rooms, render() { cursor = 0; return useVhfRadio('DLH123', observer); } };
@@ -102,6 +103,7 @@ async function withMedia(run) {
   const captures = [];
   let resolveCapture;
   let delayCapture = false;
+  let delayResume = false;
   global.fetch = async (url, init) => { requests.push(JSON.parse(init.body)); return Response.json({ token: 'test', url: 'wss://test', canPublish: true }); };
   Object.defineProperty(global, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: () => {
     const track = { stopped: false, stop() { this.stopped = true; } };
@@ -111,12 +113,14 @@ async function withMedia(run) {
   } } } });
   global.AudioContext = class {
     currentTime = 0; state = 'running';
-    async resume() {} async close() { this.state = 'closed'; }
+    resumeWaiters = [];
+    resume() { return delayResume ? new Promise(resolve => this.resumeWaiters.push(resolve)) : Promise.resolve(); }
+    async close() { this.state = 'closed'; this.resumeWaiters.splice(0).forEach(resolve => resolve()); }
     createMediaStreamSource() { return { connect: node => node, disconnect() {} }; }
     createGain() { const gain = { value: 1, setValueAtTime(value) { this.value = value; } }; gains.push(gain); return { gain, connect() {}, disconnect() {} }; }
     createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{ stop() {} }] } }; }
   };
-  try { await run({ requests, gains, captures, delay() { delayCapture = true; }, resolve() { resolveCapture(); } }); }
+  try { await run({ requests, gains, captures, blockAudio() { delayResume = true; }, delay() { delayCapture = true; }, resolve() { resolveCapture(); } }); }
   finally { for (const [key, descriptor] of Object.entries(originals)) { if (descriptor) Object.defineProperty(global, key, descriptor); else delete global[key]; } }
 }
 
@@ -183,6 +187,19 @@ test('OBS never acquires the microphone or opens the PTT gate',async()=>withMedi
   await h.render().setMicMode('open'); h.render().press('keyboard');
   assert.equal(media.captures.length,0); assert.equal(h.render().transmitting,false);
   assert.equal(h.render().receiveOnly,true); h.render().disconnect();
+}));
+
+test('microphone permission is requested while audio is suspended; OFF stops the pending stream immediately', async () => withMedia(async media => {
+  const h = hookHarness(); await h.render().connect('118.935');
+  media.blockAudio();
+  const activation = h.render().setMicMode('open');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(media.captures.length, 1, 'permission must not wait for AudioContext.resume');
+  assert.equal(h.rooms[0].published.length, 0);
+  h.render().disconnect();
+  assert.equal(media.captures[0].stopped, true, 'OFF stops capture before audio resumes');
+  await activation;
+  assert.equal(h.render().transmitting, false);
 }));
 test('retries persist after repeated failures; OFF cancels all future attempts',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
