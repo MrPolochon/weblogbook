@@ -9,7 +9,7 @@ function load(file,deps={}) {
   return mod.exports;
 }
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-function harness({level=0.2,denied=false,delayed=false,failed=false,blocked=false}={}) {
+function harness({level=0.2,denied=false,delayed=false,failed=false,blocked=false,noReturn=false}={}) {
   const originals=Object.fromEntries(['fetch','navigator','AudioContext','MediaStream','MediaRecorder','document'].map(k=>[k,Object.getOwnPropertyDescriptor(global,k)]));
   const events=[],states=[],rooms=[],recordings=[],elements=[];
   let permission;
@@ -50,7 +50,7 @@ function harness({level=0.2,denied=false,delayed=false,failed=false,blocked=fals
     on(event,fn){this.handlers[event]=fn;}
     removeAllListeners(){this.handlers={};}
     localParticipant={publishTrack:async t=>{events.push('publish:'+t.mediaStreamTrack.id);}};
-    async connect(_url,token,options){events.push('join:'+token);if(failed)throw new Error('transport failed');if(token==='receiver'){assert.equal(options.canPublish,false);this.handlers.track({mediaStreamTrack:remote});}}
+    async connect(_url,token,options){events.push('join:'+token);if(failed)throw new Error('transport failed');if(token==='receiver'){assert.equal(options.canPublish,false);if(!noReturn)this.handlers.track({mediaStreamTrack:remote});}}
     async disconnect(){this.closed=true;}
   }
   class LocalAudioTrack {constructor(track){this.mediaStreamTrack=track;}stop(){this.mediaStreamTrack.stop();}}
@@ -113,4 +113,33 @@ test('autoplay rejection keeps the received recording available for an explicit 
   try {const run=h.check.start('','headset',1,false);await flush();t.mock.timers.tick(5000);t.mock.timers.tick(750);await run;
     assert.equal(h.states.at(-1).phase,'ready');assert.match(h.states.at(-1).message,/Clique sur Écouter/);assert.ok(h.elements[0].src.startsWith('blob:'));
   } finally {h.restore();t.mock.timers.reset();}
+});
+
+test('missing SFU return times out without transmitting or recording locally',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']});const h=harness({noReturn:true});
+  try {const run=h.check.start('','headset',1,false);await flush();assert.equal(h.local.enabled,false);
+    t.mock.timers.tick(15000);await run;
+    assert.equal(h.states.at(-1).phase,'error');assert.match(h.states.at(-1).message,/Aucun retour du serveur/);
+    assert.equal(h.recordings.length,0);assert.equal(h.local.stopped,true);assert.ok(h.rooms.every(r=>r.closed));
+  } finally {h.restore();t.mock.timers.reset();}
+});
+
+test('administrators cannot assign the diagnostic channel to an operational position',async()=>{
+  let writes=0;
+  const auth={getUser:async()=>({data:{user:{id:'admin'}}})};
+  const admin={from:table=>({select(){return this;},eq(){return this;},async single(){return{data:{role:'admin'}};},
+    async maybeSingle(){return{data:{aeroport:'TEST',position:'Tower'}};},insert(){writes++;return this;},update(){writes++;return this;}})};
+  const api=load('src/app/api/vhf/frequencies/route.ts',{
+    'next/server':{NextResponse:{json:Response.json}},
+    '@/lib/supabase/server':{createClient:async()=>({auth})},
+    '@/lib/supabase/admin':{createAdminClient:()=>admin},
+    '@supabase/supabase-js':{createClient:()=>({auth})},
+    '@/lib/vhf-frequencies':load('src/lib/vhf-frequencies.ts'),
+    '@/lib/official-vhf':{isOfficialAssignment:()=>false,publishedRadioAssignments:()=>[]},
+  });
+  for(const method of ['POST','PATCH']) {
+    const request=new Request('https://site.test/api/vhf/frequencies',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:'custom',aeroport:'TEST',position:'Tower',frequency:'136.975'})});
+    assert.equal((await api[method](request)).status,409);
+  }
+  assert.equal(writes,0);
 });

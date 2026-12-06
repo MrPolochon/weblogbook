@@ -109,19 +109,19 @@ export async function POST(request: NextRequest) {
     const iat = Math.floor(Date.now() / 1000);
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const signTicket = (sub: string, name: string, publish: boolean) => {
-    const payload = Buffer.from(JSON.stringify({
-      aud: 'weblogbook-radio',
-      sub,
-      room: targetRoom,
-      name,
-      canPublish: publish,
-      iat,
-      exp: iat + (radioTest ? 120 : 3600),
-      jti: randomUUID(),
-    })).toString('base64url');
-    const signature = createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
-    return header + '.' + payload + '.' + signature;
-    };
+      const payload = Buffer.from(JSON.stringify({
+        aud: 'weblogbook-radio',
+        sub,
+        room: targetRoom,
+        name,
+        canPublish: publish,
+        iat,
+        exp: iat + (radioTest ? 120 : 3600),
+        jti: randomUUID(),
+      })).toString('base64url');
+      const signature = createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
+      return header + '.' + payload + '.' + signature;
+      };
     const name = typeof participantName === 'string' ? participantName.trim().slice(0, 80) || user.id : user.id;
     return NextResponse.json(
       { token: signTicket(user.id, name, canPublish), url, provider: 'cloudflare', protocol: 1, canPublish,

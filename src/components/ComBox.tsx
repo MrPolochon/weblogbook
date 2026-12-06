@@ -395,7 +395,7 @@ export default function ComBox({ participantName, station, placement = 'floating
           <p id={`${id}-freq-help`} className={toolbar ? 'sr-only' : 'mb-3 text-xs text-slate-400'}>Canaux VHF de 118.000 à 136.990. Survole une molette et tourne la roue, ou utilise les boutons et les flèches.</p>
           <button type="button" className={`${button} mb-3 text-emerald-200`} disabled={testMode} onClick={openTest}>Test radio · {RADIO_TEST_FREQUENCY}</button>
           {testMode && <RadioTestPanel inputId={inputId} outputId={radio.outputDeviceId} volume={radio.volume} onBusy={setTestBusy} onOutputFallback={radio.selectOutputDevice} />}
-          {receiveOnly && <p role="status" className="mb-3 rounded-lg bg-sky-950 p-2 text-xs text-sky-200">OBS : écoute uniquement. Un plan de vol actif est nécessaire pour émettre depuis l'espace pilote.</p>}
+          {receiveOnly && <p role="status" className="mb-3 rounded-lg bg-sky-950 p-2 text-xs text-sky-200">OBS : écoute uniquement. Un plan de vol actif est nécessaire pour émettre depuis l’espace pilote.</p>}
           {!testMode && <>
           <div role="group" aria-label="Mode du microphone radio" className="mb-3 grid grid-cols-3 gap-1">
             {MODES.map(item => <button key={item.mode} type="button" aria-pressed={radio.mode === item.mode}
@@ -418,7 +418,7 @@ export default function ComBox({ participantName, station, placement = 'floating
             <input aria-label="Volume radio" className="min-w-0 flex-1" type="range" min="0" max={desktop ? 2 : 1} step="0.05" value={radio.volume} onChange={e => radio.setVolume(Number(e.target.value))} />
             <span>{Math.round(radio.volume * 100)} %</span>
           </label>
-          <label className="mb-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={radio.effects} onChange={e => radio.setEffects(e.target.checked)} />Effets radio : grésillement et brouillage</label>
+          {!testMode && <label className="mb-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={radio.effects} onChange={e => radio.setEffects(e.target.checked)} />Effets radio : grésillement et brouillage</label>}
           {radio.audioBlocked && <button type="button" className={`${button} mb-2 border-amber-500`} onClick={() => void radio.resumeAudio()}>Activer l’écoute audio</button>}
           {radio.error && <p role="alert" className="mb-2 text-sm text-red-300">{radio.error}</p>}
           {connected && <div className="mb-3 max-h-24 overflow-y-auto text-xs text-slate-300" aria-label="Participants sur la fréquence">
@@ -450,7 +450,7 @@ export default function ComBox({ participantName, station, placement = 'floating
             {deviceNotice && <p role="status" className="text-amber-200">{deviceNotice}</p>}
             {radio.outputNotice && <p role="status" className="text-amber-200">{radio.outputNotice}</p>}
           </div>
-          {!receiveOnly && <details className="border-t border-slate-700 pt-2 text-xs" onToggle={event => {
+          {!testMode && !receiveOnly && <details className="border-t border-slate-700 pt-2 text-xs" onToggle={event => {
             if (!event.currentTarget.open) { setCapturingShortcut(false); pendingShortcut.current = null; }
           }}>
             <summary className="cursor-pointer py-1 text-slate-300">Raccourci PTT facultatif</summary>
@@ -503,7 +503,7 @@ export default function ComBox({ participantName, station, placement = 'floating
       {expanded ? panel : (
         <div className={`flex items-center gap-2 rounded-xl border p-2 shadow-xl ${radio.transmitting ? 'border-red-400 bg-red-950' : radio.selcalAlert ? 'animate-pulse border-amber-400 bg-amber-950' : 'border-slate-600 bg-slate-950'}`}>
           <button type="button" onClick={() => setExpanded(true)} aria-expanded={false} aria-controls={id} className="flex min-h-10 items-center gap-3 px-2 text-sm">
-            <Radio size={18} aria-hidden /><span className="font-mono font-bold">COM {connected ? radio.frequency : ''}</span>
+            <Radio size={18} aria-hidden /><span className="font-mono font-bold">COM {testMode || connected ? displayedFrequency : ''}</span>
             <span className={radio.transmitting ? 'text-red-200' : radio.selcalAlert ? 'font-extrabold text-amber-300' : 'text-emerald-300'}>{radio.selcalAlert ? `SELCAL ${radio.selcalAlert}` : status}</span>
           </button>
           {radio.transmitting && <button type="button" onClick={() => void radio.setMicMode('muted')} className={button} aria-label="Couper immédiatement le microphone radio"><MicOff size={18} /></button>}

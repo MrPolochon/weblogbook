@@ -83,7 +83,7 @@ export class RadioCheck {
   private state: RadioCheckState = { phase: 'idle', message: '' };
   constructor(private changed: (state: RadioCheckState) => void,
     outputChanged: (id: string, notice: string) => void) {
-    this.output = new RadioOutputRouter(outputChanged);
+    this.output = new RadioOutputRouter((id, notice) => { if (!this.disposed) outputChanged(id, notice); });
   }
   private update(phase: RadioCheckState['phase'], message: string) {
     this.state = { phase, message };

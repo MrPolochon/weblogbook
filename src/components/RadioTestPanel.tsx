@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RadioCheck, RadioCheckState } from '@/lib/radio-check';
 import { radioDesktop } from '@/lib/radio-desktop';
 
@@ -17,16 +17,16 @@ export default function RadioTestPanel({ inputId, outputId, volume, onBusy, onOu
   useEffect(() => () => { check.current?.close(); onBusy(false); }, [onBusy]);
   useEffect(() => { check.current?.setVolume(volume); }, [volume]);
   useEffect(() => { void check.current?.selectOutput(outputId); }, [outputId]);
-  const stop = () => {
+  const stop = useCallback(() => {
     check.current?.close(); check.current = null;
     setState({ phase: 'idle', message: 'Test arrêté, microphone coupé.' });
-  };
+  }, []);
   useEffect(() => {
     const stopHidden = () => { if (document.hidden) stop(); };
     window.addEventListener('pagehide', stop);
     document.addEventListener('visibilitychange', stopHidden);
     return () => { window.removeEventListener('pagehide', stop); document.removeEventListener('visibilitychange', stopHidden); };
-  }, []);
+  }, [stop]);
   const start = () => {
     check.current?.close();
     setNotice('');
