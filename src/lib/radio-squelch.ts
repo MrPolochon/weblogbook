@@ -19,6 +19,7 @@ export class RadioSquelch {
     void this.resume();
   }
   setVolume(volume: number) { this.output.gain.value = volume; }
+  getOutput() { return this.context; }
   setEnabled(enabled: boolean) { this.enabled = enabled; this.updateCarrier(); this.updateCollision(); }
   /** Low-level receiver hiss with irregular, softened crackles under speech. */
   private updateCarrier() {
@@ -119,4 +120,5 @@ export class RadioSquelch {
   }
   close() { clearTimeout(this.releaseTimer); this.stopCarrier(); this.stopCollision(); this.remoteSpeakers = 0; this.transmitting = false; this.active.clear(); this.output.disconnect(); void this.context.close().catch(() => {}); }
 }
+
 

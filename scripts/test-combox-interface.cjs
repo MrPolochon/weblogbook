@@ -62,14 +62,15 @@ function harness(t, { defaultFrequency = '118.925', desktop = null } = {}) {
     useCallback(fn, deps) { const i = cursor++; if (!slots[i] || changed(slots[i].deps, deps)) slots[i] = { deps, fn }; return slots[i].fn; },
     useEffect: effect, useLayoutEffect: effect,
   };
-  const calls = { connect: [], disconnect: 0, press: [], release: [], releaseAll: 0, modes: [] };
+  const calls = { connect: [], disconnect: 0, press: [], release: [], releaseAll: 0, modes: [], inputDevices: [], outputs: [] };
   const radio = {
     frequency: '', connection: 'disconnected', powered: false, receiveOnly: false, mode: 'muted', micReady: false,
     preparingMic: false, transmitting: false, participants: [], volume: 1, effects: false, error: '', audioBlocked: false,
     connect: async frequency => { calls.connect.push(frequency); radio.frequency = frequency; radio.powered = true; radio.connection = 'connected'; dirty = true; },
     disconnect: () => { calls.disconnect++; radio.powered = false; radio.connection = 'disconnected'; dirty = true; },
     press: source => calls.press.push(source), release: source => calls.release.push(source), releaseAll: () => calls.releaseAll++,
-    setMicMode: async mode => { calls.modes.push(mode); radio.mode = mode; radio.micReady = mode !== 'muted'; dirty = true; },
+    setMicMode: async (mode, deviceId) => { calls.modes.push(mode); calls.inputDevices.push(deviceId); radio.mode = mode; radio.micReady = mode !== 'muted'; dirty = true; },
+    outputDeviceId: '', outputNotice: '', selectOutputDevice: async id => { calls.outputs.push(id); radio.outputDeviceId = id; dirty = true; },
     setVolume() {}, setEffects() {}, resumeAudio() {},
   };
   const keys = load('vhf-radio-app/electron/ptt-keys.ts');
@@ -81,6 +82,7 @@ function harness(t, { defaultFrequency = '118.925', desktop = null } = {}) {
     '@/components/DesktopUpdateStatus': () => null,
     '@/lib/radio-desktop': { radioDesktop: () => desktop }, '@/lib/cloudflare/client': { ConnectionState: { Connected: 'connected', Disconnected: 'disconnected' } },
     '@/hooks/useVhfRadio': { useVhfRadio: () => radio }, '@/lib/vhf-frequencies': load('src/lib/vhf-frequencies.ts'),
+    '@/lib/radio-output': load('src/lib/radio-output.ts'), '@/lib/radio-microphone': load('src/lib/radio-microphone.ts'),
     '@/lib/radio-transmission': { isRadioTypingTarget: target => target?.tagName === 'INPUT' }, '@/lib/radio-shortcut': shortcuts,
   }).default;
   let props = { participantName: 'Test ATC', station: { aeroport: 'IRFD', position: 'Tower' }, placement: 'toolbar', defaultFrequency };
@@ -125,6 +127,37 @@ test('toolbar starts closed on the official frequency with microphone muted', t 
   assert.equal(h.radio.mode, 'muted'); assert.deepEqual(h.calls.modes, []);
   h.replayEffects();
   assert.equal(h.radio.powered, true, 'Strict Mode setup/cleanup replay must reconnect');
+});
+
+test('ATC can select and persist a microphone, with explicit reactivation after a live change', t => {
+  const h = harness(t); h.open(); h.button('Push-to-talk').props.onClick(); h.flush();
+  h.find(node => node.type === 'select' && node.props['aria-label']?.startsWith('Entrée audio')).props.onChange({ target: { value: 'usb-mic' } }); h.flush();
+  assert.equal(h.radio.mode, 'muted'); assert.equal(h.storage.get('combox-input-device'), 'usb-mic');
+  h.button('Push-to-talk').props.onClick(); h.flush();
+  assert.equal(h.calls.inputDevices.at(-1), 'usb-mic');
+  assert.equal(h.radio.mode, 'ptt');
+});
+
+test('audio output selection is available in the ATC panel and in receive-only mode', t => {
+  const h = harness(t); h.open();
+  const output = () => h.find(node => node.type === 'select' && node.props['aria-label']?.startsWith('Sortie audio'));
+  output().props.onChange({ target: { value: 'headset' } }); h.flush();
+  assert.deepEqual(h.calls.outputs, ['headset']); assert.equal(h.calls.modes.length, 0);
+  h.update({ observer: true }); assert.ok(output());
+});
+
+test('microphone verification stops capture and never publishes or enables PTT', async t => {
+  const h = harness(t); h.open(); let stopped = 0;
+  navigator.mediaDevices = {
+    getUserMedia: async () => ({ getTracks: () => [{ stop: () => stopped++ }], getAudioTracks: () => [{}] }),
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'usb-mic', label: 'USB microphone' }],
+    addEventListener() {}, removeEventListener() {},
+  };
+  h.button('Vérifier le micro').props.onClick();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  assert.ok(stopped > 0); assert.deepEqual(h.calls.modes, []); assert.equal(h.radio.mode, 'muted');
+  const input = h.find(node => node.type === 'select' && node.props['aria-label']?.startsWith('Entrée audio'));
+  assert.equal(input.props.disabled, false);
 });
 
 test('outside click closes without swallowing the flight click or disconnecting reception', t => {
