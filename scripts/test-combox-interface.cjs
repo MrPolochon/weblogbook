@@ -80,6 +80,7 @@ function harness(t, { defaultFrequency = '118.925', desktop = null } = {}) {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-dom': { createPortal: child => child },
     'next/navigation': { usePathname: () => '/atc' }, 'lucide-react': {}, '@/components/FrequencyKnob': () => null,
     '@/components/DesktopUpdateStatus': () => null,
+    '@/components/RadioTestPanel': { default: 'radio-test-panel' },
     '@/lib/radio-desktop': { radioDesktop: () => desktop }, '@/lib/cloudflare/client': { ConnectionState: { Connected: 'connected', Disconnected: 'disconnected' } },
     '@/hooks/useVhfRadio': { useVhfRadio: () => radio }, '@/lib/vhf-frequencies': load('src/lib/vhf-frequencies.ts'),
     '@/lib/radio-output': load('src/lib/radio-output.ts'), '@/lib/radio-microphone': load('src/lib/radio-microphone.ts'),
@@ -127,6 +128,33 @@ test('toolbar starts closed on the official frequency with microphone muted', t 
   assert.equal(h.radio.mode, 'muted'); assert.deepEqual(h.calls.modes, []);
   h.replayEffects();
   assert.equal(h.radio.powered, true, 'Strict Mode setup/cleanup replay must reconnect');
+});
+
+test('test shortcut leaves the operational channel, exposes selected devices and returns to the station', t => {
+  const h=harness(t); h.open();
+  h.button('Test radio').props.onClick();h.flush();
+  assert.equal(h.radio.powered,false);
+  assert.equal(h.calls.disconnect,1);
+  assert.match(h.trigger().props['aria-label'],/136\.975.*TEST PRIVÉ/);
+  const panel=h.find(node=>node.type==='radio-test-panel');
+  assert.equal(panel.props.outputId,'');
+  assert.deepEqual(h.calls.modes,[],'opening the test must not open the microphone');
+  h.button('Revenir').props.onClick();h.flush();
+  assert.equal(h.radio.powered,true);
+  assert.deepEqual(h.calls.connect,['118.925','118.925']);
+  assert.ok(h.button('Push-to-talk'));
+});
+
+test('manual 136.975 tuning enters a private test without joining a shared VHF room',t=>{
+  const h=harness(t);h.open();h.update({observer:true});
+  h.find(node=>node.type==='input'&&node.props.inputMode==='decimal').props.onChange({target:{value:'136.975'}});h.flush();
+  h.find(node=>node.type==='button'&&node.props['aria-label']?.startsWith('Basculer')).props.onClick();h.flush();
+  assert.deepEqual(h.calls.connect,['118.925']);
+  assert.ok(h.find(node=>node.type==='radio-test-panel'));
+  assert.ok(h.find(node=>node.type==='select'&&node.props['aria-label']?.startsWith('Entrée audio')));
+  h.button('OFF').props.onClick();h.flush();
+  assert.equal(h.radio.powered,false);
+  assert.doesNotMatch(h.trigger().props['aria-label'],/TEST PRIVÉ/);
 });
 
 test('ATC can select and persist a microphone, with explicit reactivation after a live change', t => {
