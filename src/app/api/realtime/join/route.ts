@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rateLimitShared } from '@/lib/rate-limit-shared';
-import { isValidVhfFrequency, roomNameToFrequency } from '@/lib/vhf-frequencies';
+import { isValidVhfFrequency, roomNameToFrequency, RADIO_TEST_FREQUENCY } from '@/lib/vhf-frequencies';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,8 +93,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Non autorisé pour cet appel' }, { status: 403, headers: corsHeaders });
       }
     }
-    // The client may opt into OBS, but only the server grants transmission.
-    const canPublish = roomName.startsWith('call-') || (body.observer !== true && await canTransmitRadio(user.id));
+    const radioTest = roomNameToFrequency(roomName) === RADIO_TEST_FREQUENCY;
+    if (radioTest && body.radioTest !== true) {
+      return NextResponse.json({ error: 'Utilise le bouton Test radio de la COM box pour cette fréquence.' }, { status: 400, headers: corsHeaders });
+    }
+    // Test permission is confined to a new private room, never the shared VHF room.
+    const targetRoom = radioTest ? `call-${randomUUID()}` : roomName;
+    const canPublish = radioTest || roomName.startsWith('call-') || (body.observer !== true && await canTransmitRadio(user.id));
 
     const secret = process.env.CLOUDFLARE_REALTIME_SECRET;
     const url = process.env.CLOUDFLARE_REALTIME_URL;
@@ -103,19 +108,24 @@ export async function POST(request: NextRequest) {
     }
     const iat = Math.floor(Date.now() / 1000);
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-    const payload = Buffer.from(JSON.stringify({
-      aud: 'weblogbook-radio',
-      sub: user.id,
-      room: roomName,
-      name: typeof participantName === 'string' ? participantName.trim().slice(0, 80) || user.id : user.id,
-      canPublish,
-      iat,
-      exp: iat + 3600,
-      jti: randomUUID(),
-    })).toString('base64url');
-    const signature = createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
+    const signTicket = (sub: string, name: string, publish: boolean) => {
+      const payload = Buffer.from(JSON.stringify({
+        aud: 'weblogbook-radio',
+        sub,
+        room: targetRoom,
+        name,
+        canPublish: publish,
+        iat,
+        exp: iat + (radioTest ? 120 : 3600),
+        jti: randomUUID(),
+      })).toString('base64url');
+      const signature = createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
+      return header + '.' + payload + '.' + signature;
+      };
+    const name = typeof participantName === 'string' ? participantName.trim().slice(0, 80) || user.id : user.id;
     return NextResponse.json(
-      { token: header + '.' + payload + '.' + signature, url, provider: 'cloudflare', protocol: 1, canPublish },
+      { token: signTicket(user.id, name, canPublish), url, provider: 'cloudflare', protocol: 1, canPublish,
+        ...(radioTest ? { echoToken: signTicket(`test-${randomUUID()}`, 'Récepteur de test', false) } : {}) },
       { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
@@ -123,3 +133,4 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500, headers: corsHeaders });
   }
 }
+

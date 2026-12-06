@@ -1,6 +1,8 @@
 /** Aviation COM channel designators (25 / 8.33 kHz), freely tunable without a station directory. */
 export const VHF_MIN_MHZ = 118;
 export const VHF_MAX_MHZ = 136;
+/** Private, server-returned audio check; never a shared ATC channel. */
+export const RADIO_TEST_FREQUENCY = '136.975';
 const CHANNEL_OFFSETS = [0, 5, 10, 15, 25, 30, 35, 40];
 export const ALL_VHF_DECIMALS = Array.from({ length: 20 }, (_, block) =>
   CHANNEL_OFFSETS.map(offset => String(block * 50 + offset).padStart(3, '0'))).flat();

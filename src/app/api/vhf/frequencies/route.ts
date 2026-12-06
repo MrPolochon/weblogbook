@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
-import { isValidVhfFrequency } from '@/lib/vhf-frequencies';
+import { isValidVhfFrequency, RADIO_TEST_FREQUENCY } from '@/lib/vhf-frequencies';
 import { isOfficialAssignment, publishedRadioAssignments } from '@/lib/official-vhf';
 
 export const dynamic = 'force-dynamic';
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     if (isOfficialAssignment(aeroport, position)) {
       return NextResponse.json({ error: 'Ce poste suit la fiche officielle. Le réglage manuel reste disponible dans la COM box.' }, { status: 409 });
     }
-    if (publishedRadioAssignments([]).some(row => row.frequency === frequency)) {
+    if (frequency === RADIO_TEST_FREQUENCY || publishedRadioAssignments([]).some(row => row.frequency === frequency)) {
       return NextResponse.json({ error: 'Cette fréquence est déjà réservée par la fiche officielle.' }, { status: 409 });
     }
 
@@ -161,7 +161,7 @@ export async function PATCH(request: Request) {
     }
     const { data: assignment } = await adminClient.from('vhf_position_frequencies').select('aeroport, position').eq('id', id).maybeSingle();
     if (!assignment) return NextResponse.json({ error: 'Attribution introuvable' }, { status: 404 });
-    if (isOfficialAssignment(assignment.aeroport, assignment.position) || publishedRadioAssignments([]).some(row => row.frequency === frequency)) {
+    if (frequency === RADIO_TEST_FREQUENCY || isOfficialAssignment(assignment.aeroport, assignment.position) || publishedRadioAssignments([]).some(row => row.frequency === frequency)) {
       return NextResponse.json({ error: 'Ce poste ou cette fréquence est réservé par la fiche officielle.' }, { status: 409 });
     }
 
