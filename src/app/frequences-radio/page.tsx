@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { AEROPORTS_PTFS } from '@/lib/aeroports-ptfs';
 import { OFFICIAL_VHF_ASSIGNMENTS } from '@/lib/official-vhf';
+import { RADIO_TEST_FREQUENCY } from '@/lib/vhf-frequencies';
 import PrintRadioSheet from './PrintRadioSheet';
 
 export const metadata = { title: 'Fréquences radio officielles · WebLogbook' };
@@ -16,6 +17,9 @@ export default function RadioFrequenciesPage() {
     <p className="text-sm">À la prise de service, la COM box rejoint la fréquence du poste en écoute, micro coupé. Le réglage manuel et le retour à la fréquence du poste restent disponibles.</p>
     <div className="rounded-xl border border-sky-800 bg-sky-950/40 p-4 text-sm print:border-slate-300 print:bg-transparent">
       <strong>Ground Crew : canaux RAMP 131.000 à 131.625 MHz.</strong> Une fréquence distincte par aéroport, réservée aux opérations de piste. RAMP est distinct du contrôle Ground ATC.
+    </div>
+    <div className="rounded-xl border border-emerald-800 bg-emerald-950/40 p-4 text-sm print:bg-transparent">
+      <strong>Test radio : {RADIO_TEST_FREQUENCY} MHz.</strong> Dans la COM box, choisis Test radio, puis parle pendant cinq secondes. Écoute ensuite le retour du serveur. Le test est privé et accessible sans plan de vol.
     </div>
     <div className="overflow-x-auto rounded-xl border border-slate-700 print:overflow-visible print:border-slate-300">
       <table className="w-full text-left text-xs sm:text-sm">

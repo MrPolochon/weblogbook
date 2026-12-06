@@ -78,3 +78,38 @@ test('OBS cannot request transmission, while flight/post permission is signed an
     }
   } finally { delete process.env.CLOUDFLARE_REALTIME_URL; delete process.env.CLOUDFLARE_REALTIME_SECRET; }
 });
+
+test('radio checks issue isolated, short-lived publish/receive tickets even without a flight', async () => {
+  process.env.CLOUDFLARE_REALTIME_URL='wss://radio.test/connect';
+  process.env.CLOUDFLARE_REALTIME_SECRET='test-only-signing-secret-at-least-32-characters';
+  try {
+    const {verifyTicket}=await import('../realtime-worker/src/ticket.mjs');
+    const rooms=[];
+    for (let attempt=0;attempt<2;attempt++) {
+      const response=await route({id:'pilot'},null,true,false)(request({roomName:'vhf-136975',radioTest:true,observer:true}));
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      const body=await response.json();
+      const speaker=await verifyTicket(body.token,process.env.CLOUDFLARE_REALTIME_SECRET);
+      const listener=await verifyTicket(body.echoToken,process.env.CLOUDFLARE_REALTIME_SECRET);
+      assert.equal(speaker.sub,'pilot');
+      assert.equal(speaker.canPublish,true);
+      assert.equal(listener.canPublish,false);
+      assert.notEqual(listener.sub,speaker.sub);
+      assert.equal(listener.room,speaker.room);
+      assert.match(speaker.room,/^call-[a-f0-9-]{36}$/);
+      assert.equal(speaker.exp-speaker.iat,120);
+      assert.notEqual(speaker.jti,listener.jti);
+      rooms.push(speaker.room);
+      assert.equal((await route({id:'another-user'})(request({roomName:speaker.room}))).status,403);
+    }
+    assert.notEqual(rooms[0],rooms[1],'parallel or repeated tests never share an audio room');
+    assert.equal((await route({id:'pilot'})(request({roomName:'vhf-136975'}))).status,400);
+    const ordinary=await (await route({id:'pilot'},null,true,false)(request({roomName:'vhf-118100',radioTest:true}))).json();
+    assert.equal(ordinary.canPublish,false,'test flag cannot grant transmission on operational channels');
+    assert.equal(ordinary.echoToken,undefined);
+    assert.equal((await route(null)(request({roomName:'vhf-136975',radioTest:true}))).status,401);
+    assert.equal((await route({id:'pilot'},null,false)(request({roomName:'vhf-136975',radioTest:true}))).status,429);
+  } finally { delete process.env.CLOUDFLARE_REALTIME_URL; delete process.env.CLOUDFLARE_REALTIME_SECRET; }
+});
+

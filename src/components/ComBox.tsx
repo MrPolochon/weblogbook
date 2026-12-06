@@ -6,11 +6,12 @@ import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import FrequencyKnob from '@/components/FrequencyKnob';
 import DesktopUpdateStatus from '@/components/DesktopUpdateStatus';
+import RadioTestPanel from '@/components/RadioTestPanel';
 import { radioDesktop } from '@/lib/radio-desktop';
 import { ConnectionState } from '@/lib/cloudflare/client';
 import { ArrowLeftRight, BellRing, ChevronDown, Mic, MicOff, Radio, X } from 'lucide-react';
 import { useVhfRadio } from '@/hooks/useVhfRadio';
-import { isValidVhfFrequency, stepFrequency } from '@/lib/vhf-frequencies';
+import { isValidVhfFrequency, stepFrequency, RADIO_TEST_FREQUENCY } from '@/lib/vhf-frequencies';
 import { isRadioTypingTarget, RadioMicMode } from '@/lib/radio-transmission';
 import { isPttKeyCode, radioShortcutLabel } from '@/lib/radio-shortcut';
 import { requestRadioMicrophone, radioMicrophoneError } from '@/lib/radio-microphone';
@@ -33,6 +34,8 @@ export default function ComBox({ participantName, station, placement = 'floating
   const id = useId();
   const [expanded, setExpanded] = useState(placement === 'inline');
   const [standby, setStandby] = useState('118.000');
+  const [testMode, setTestMode] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
   const [desktop, setDesktop] = useState(false);
   const [desktopError, setDesktopError] = useState('');
   const [shortcut, setShortcut] = useState('');
@@ -59,7 +62,9 @@ export default function ComBox({ participantName, station, placement = 'floating
   const connected = radio.connection === ConnectionState.Connected;
   const busy = radio.connection !== ConnectionState.Disconnected && !connected;
   const selected = standby.trim().replace(',', '.');
-  const receiveOnly = observer || radio.receiveOnly;
+  const receiveOnly = !testMode && (observer || radio.receiveOnly);
+  const displayedFrequency = testMode ? RADIO_TEST_FREQUENCY : radio.powered ? radio.frequency : '---.---';
+  useEffect(() => { setTestMode(false); }, [station?.aeroport, station?.position]);
 
   useEffect(() => {
     setDesktop(Boolean(radioDesktop()));
@@ -324,12 +329,25 @@ export default function ComBox({ participantName, station, placement = 'floating
   function tune() {
     if (!isValidVhfFrequency(selected)) return;
     manuallyTuned.current = true;
-    const previous = radio.frequency;
-    void radio.connect(selected);
+    const previous = testMode ? RADIO_TEST_FREQUENCY : radio.frequency;
+    if (selected === RADIO_TEST_FREQUENCY) {
+      disconnect();
+      setTestMode(true);
+    } else {
+      setTestMode(false);
+      void radio.connect(selected);
+    }
     if (previous) setStandby(previous);
   }
 
-  const status = radio.transmitting ? 'ÉMISSION' : connected ? receiveOnly ? 'OBS · ÉCOUTE' : 'ÉCOUTE' : busy ? 'CONNEXION…' : 'ÉTEINTE';
+  function openTest() {
+    manuallyTuned.current = true;
+    if (radio.powered) setStandby(radio.frequency);
+    disconnect();
+    setTestMode(true);
+  }
+
+  const status = testMode ? 'TEST PRIVÉ' : radio.transmitting ? 'ÉMISSION' : connected ? receiveOnly ? 'OBS · ÉCOUTE' : 'ÉCOUTE' : busy ? 'CONNEXION…' : 'ÉTEINTE';
   const button = 'min-h-10 rounded-lg border border-slate-600 px-3 py-2 text-sm hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40';
   const panel = (
         <section id={id} ref={panelRef} role={toolbar ? 'dialog' : undefined} aria-labelledby={`${id}-title`} tabIndex={toolbar ? -1 : undefined}
@@ -348,13 +366,13 @@ export default function ComBox({ participantName, station, placement = 'floating
           )}
           <div className={`mb-3 rounded-xl border p-3 ${radio.transmitting ? 'border-red-500 bg-red-950/60' : 'border-emerald-900 bg-emerald-950/30'}`}>
             <div className="flex justify-between text-xs"><span>COM 1 · ACTIVE</span><span role="status">{status}</span></div>
-            <div className={`my-1 font-mono tracking-wider ${toolbar ? 'text-3xl' : 'text-4xl'}`}>{radio.powered ? radio.frequency : '---.---'}</div>
-            <p className="text-xs text-slate-400">{station ? `${station.aeroport} · ${station.position}` : 'Radio pilotes / contrôleurs'} · {connected ? radio.participants.length + 1 : 0} connecté(s)</p>
+            <div className={`my-1 font-mono tracking-wider ${toolbar ? 'text-3xl' : 'text-4xl'}`}>{displayedFrequency}</div>
+            <p className="text-xs text-slate-400">{testMode ? 'Test privé · fréquence opérationnelle déconnectée' : `${station ? `${station.aeroport} · ${station.position}` : 'Radio pilotes / contrôleurs'} · ${connected ? radio.participants.length + 1 : 0} connecté(s)`}</p>
           </div>
           {toolbar && <div className="mb-3 flex items-center justify-between gap-2 text-xs text-slate-400">
             <span>{defaultFrequency ? `Fréquence du poste : ${defaultFrequency}` : 'Fréquence du poste non publiée'}</span>
             {defaultFrequency && <button type="button" className="rounded border border-slate-700 px-2 py-1 text-sky-200 hover:bg-slate-800"
-              disabled={radio.powered && radio.frequency === defaultFrequency} onClick={() => { manuallyTuned.current = true; void connect(defaultFrequency); }}>Revenir</button>}
+              disabled={radio.powered && radio.frequency === defaultFrequency} onClick={() => { manuallyTuned.current = true; setTestMode(false); void connect(defaultFrequency); }}>Revenir</button>}
           </div>}
           {toolbar && <a href="/frequences-radio" className="mb-3 text-xs text-sky-300 underline">Fiche des fréquences ATC / AFIS / RAMP</a>}
           <label htmlFor={`${id}-freq`} className="mb-1 text-xs text-slate-400">Fréquence en attente</label>
@@ -364,7 +382,7 @@ export default function ComBox({ participantName, station, placement = 'floating
             <button type="button" className={button} disabled={!isValidVhfFrequency(selected) || (radio.powered && selected === radio.frequency)} onClick={tune} aria-label="Basculer la présélection en fréquence active et connecter">
               <ArrowLeftRight size={20} />
             </button>
-            {radio.powered && <button type="button" onClick={() => { manuallyTuned.current = true; disconnect(); }} className={button} aria-label="Éteindre la radio et arrêter les reconnexions">OFF</button>}
+            {(radio.powered || testMode) && <button type="button" onClick={() => { manuallyTuned.current = true; setTestMode(false); disconnect(); }} className={button} aria-label="Éteindre la radio et arrêter les reconnexions">OFF</button>}
           </div>
           <div className="mb-3 grid grid-cols-2 gap-3" aria-label="Réglage de la fréquence">
             {(['mhz', 'decimal'] as const).map(part => <div key={part} className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 p-2">
@@ -375,7 +393,10 @@ export default function ComBox({ participantName, station, placement = 'floating
             </div>)}
           </div>
           <p id={`${id}-freq-help`} className={toolbar ? 'sr-only' : 'mb-3 text-xs text-slate-400'}>Canaux VHF de 118.000 à 136.990. Survole une molette et tourne la roue, ou utilise les boutons et les flèches.</p>
-          {receiveOnly && <p role="status" className="mb-3 rounded-lg bg-sky-950 p-2 text-xs text-sky-200">OBS : écoute uniquement. Un plan de vol actif est nécessaire pour émettre depuis l’espace pilote.</p>}
+          <button type="button" className={`${button} mb-3 text-emerald-200`} disabled={testMode} onClick={openTest}>Test radio · {RADIO_TEST_FREQUENCY}</button>
+          {testMode && <RadioTestPanel inputId={inputId} outputId={radio.outputDeviceId} volume={radio.volume} onBusy={setTestBusy} onOutputFallback={radio.selectOutputDevice} />}
+          {receiveOnly && <p role="status" className="mb-3 rounded-lg bg-sky-950 p-2 text-xs text-sky-200">OBS : écoute uniquement. Un plan de vol actif est nécessaire pour émettre depuis l'espace pilote.</p>}
+          {!testMode && <>
           <div role="group" aria-label="Mode du microphone radio" className="mb-3 grid grid-cols-3 gap-1">
             {MODES.map(item => <button key={item.mode} type="button" aria-pressed={radio.mode === item.mode}
               disabled={item.mode !== 'muted' && (receiveOnly || !connected || radio.preparingMic || deviceBusy)} onClick={() => void radio.setMicMode(item.mode, inputId)}
@@ -392,6 +413,7 @@ export default function ComBox({ participantName, station, placement = 'floating
           {radio.mode === 'open' && <p className="mb-3 rounded-lg bg-red-950 p-2 text-xs text-red-200">Micro ouvert : toutes tes paroles partent vers la fréquence, y compris celles destinées au cockpit Discord.</p>}
           {radio.preparingMic && <p role="status" className="mb-2 text-xs text-sky-300">Activation du microphone…</p>}
           {radio.micNotice && <p role="status" className="mb-2 text-xs text-amber-200">{radio.micNotice}</p>}
+          </>}
           <label className="mb-3 flex items-center gap-3 text-xs">Volume radio
             <input aria-label="Volume radio" className="min-w-0 flex-1" type="range" min="0" max={desktop ? 2 : 1} step="0.05" value={radio.volume} onChange={e => radio.setVolume(Number(e.target.value))} />
             <span>{Math.round(radio.volume * 100)} %</span>
@@ -405,13 +427,13 @@ export default function ComBox({ participantName, station, placement = 'floating
           <div className="mb-3 space-y-2 border-t border-slate-700 pt-3 text-xs" aria-label="Périphériques audio">
             {!receiveOnly && <>
               <label className="block">Entrée audio — microphone
-                <select aria-label="Entrée audio — microphone" value={inputId} disabled={deviceBusy || radio.preparingMic} onChange={e => chooseInput(e.target.value)} className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2">
+                <select aria-label="Entrée audio — microphone" value={inputId} disabled={deviceBusy || radio.preparingMic || testBusy} onChange={e => chooseInput(e.target.value)} className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2">
                   <option value="">Microphone par défaut</option>
                   {inputId && !inputs.some(d => d.deviceId === inputId) && <option value={inputId}>Microphone enregistré — vérifier l’accès</option>}
                   {inputs.filter(d => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
                 </select>
               </label>
-              <button type="button" disabled={deviceBusy || radio.preparingMic || radio.mode !== 'muted'} onClick={() => void discoverDevices()} className={`${button} disabled:opacity-50`}>
+              <button type="button" disabled={deviceBusy || radio.preparingMic || testBusy || radio.mode !== 'muted'} onClick={() => void discoverDevices()} className={`${button} disabled:opacity-50`}>
                 {deviceBusy ? 'Vérification…' : 'Vérifier le micro / actualiser les périphériques'}
               </button>
               <p className="text-slate-400">La vérification demande l’accès au micro sans rien transmettre. Pour la lancer, coupe d’abord le micro.</p>
@@ -453,17 +475,17 @@ export default function ComBox({ participantName, station, placement = 'floating
 
   if (toolbar) {
     const attention = radio.error || radio.audioBlocked;
-    const compactStatus = radio.transmitting ? 'ÉMISSION' : radio.selcalAlert ? `SELCAL ${radio.selcalAlert}` : attention ? 'À VÉRIFIER' : connected ? receiveOnly ? 'OBS' : 'ÉCOUTE' : busy ? 'CONNEXION' : 'ÉTEINTE';
+    const compactStatus = testMode ? 'TEST PRIVÉ' : radio.transmitting ? 'ÉMISSION' : radio.selcalAlert ? `SELCAL ${radio.selcalAlert}` : attention ? 'À VÉRIFIER' : connected ? receiveOnly ? 'OBS' : 'ÉCOUTE' : busy ? 'CONNEXION' : 'ÉTEINTE';
     return (
       <div ref={toolbarRef} className="flex shrink-0 items-center gap-1" aria-label={`Radio ${station?.position ?? 'ATC'}`}>
         <button ref={triggerRef} type="button" onClick={() => expanded ? closePanel() : setExpanded(true)}
           aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-          aria-label={`COM ${radio.powered ? radio.frequency : ''} · ${compactStatus}`}
+          aria-label={`COM ${displayedFrequency} · ${compactStatus}`}
           title={`Radio COM · ${compactStatus}${radio.error ? ` · ${radio.error}` : radio.audioBlocked ? ' · Activer l’écoute audio' : ''}`}
           className={`flex min-h-9 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 ${radio.transmitting ? 'border-red-400 bg-red-950 text-red-100' : radio.selcalAlert ? 'animate-pulse border-amber-400 bg-amber-950 text-amber-200' : attention ? isDark ? 'border-amber-600 bg-amber-950 text-amber-200' : 'border-amber-400 bg-amber-50 text-amber-900' : expanded ? isDark ? 'border-sky-500 bg-sky-950 text-sky-100' : 'border-sky-500 bg-sky-50 text-sky-900' : isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}>
           <Radio size={16} aria-hidden />
           <span className="flex flex-col items-start leading-tight">
-            <span className="font-mono font-bold">{radio.powered ? radio.frequency : 'COM'}</span>
+            <span className="font-mono font-bold">{testMode || radio.powered ? displayedFrequency : 'COM'}</span>
             <span className="text-[9px] font-semibold tracking-wide">{compactStatus}</span>
           </span>
           <ChevronDown size={12} aria-hidden className={expanded ? 'rotate-180' : ''} />
