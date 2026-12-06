@@ -14,6 +14,36 @@ function load(file, dependencies = {}) {
 const { RadioTransmission } = load('src/lib/radio-transmission.ts');
 const frequencies = load('src/lib/vhf-frequencies.ts');
 
+
+test('received ATC audio uses the chosen output before playback and follows live output changes', async () => {
+  const oldDocument = Object.getOwnPropertyDescriptor(global, 'document');
+  Object.defineProperty(global, 'document', { configurable: true, value: { body: { appendChild() {} } } });
+  try {
+    await withMedia(async () => {
+      const h = hookHarness();
+      await h.render().selectOutputDevice('headset');
+      await h.render().connect('118.100');
+      const played = [];
+      const element = { style: {}, volume: 1, muted: false, sinkId: '',
+        setAttribute() {}, remove() {}, pause() {},
+        async setSinkId(id) { this.sinkId = id; },
+        async play() { played.push({ id: this.sinkId, muted: this.muted }); },
+      };
+      h.rooms[0].handlers.TrackSubscribed({ sid: 'atc-audio', kind: 'audio', attach: () => element });
+      assert.equal(element.muted, true);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(played, [{ id: 'headset', muted: false }]);
+      await h.render().selectOutputDevice('speakers');
+      assert.equal(element.sinkId, 'speakers');
+      assert.equal(h.render().connection, 'connected');
+      h.render().disconnect();
+    });
+  } finally {
+    if (oldDocument) Object.defineProperty(global, 'document', oldDocument); else delete global.document;
+  }
+});
+
+
 test('cockpit stays private until a ready PTT is held; multiple input sources release independently', () => {
   const changes = [];
   const gate = new RadioTransmission(value => changes.push(value));
@@ -88,10 +118,11 @@ function hookHarness({ joinError, observer=false } = {}) {
       RoomEvent: Object.fromEntries(['ParticipantConnected', 'ParticipantDisconnected', 'ActiveSpeakersChanged', 'ConnectionStateChanged', 'Disconnected', 'TrackSubscribed', 'TrackUnsubscribed', 'AudioPlaybackStatusChanged'].map(x => [x, x])) },
     '@/lib/vhf-frequencies': frequencies,
     '@/lib/radio-playback': load('src/lib/radio-playback.ts'),
+    '@/lib/radio-output': load('src/lib/radio-output.ts'),
     '@/lib/radio-desktop': { radioDesktop: () => undefined },
     '@/lib/radio-transmission': { RadioTransmission },
     '@/lib/radio-microphone': load('src/lib/radio-microphone.ts'),
-    '@/lib/radio-squelch': { RadioSquelch: class { setEnabled(){} setTransmit(){} setReceive(){} close(){} setVolume(){} async resume(){} } },
+    '@/lib/radio-squelch': { RadioSquelch: class { getOutput(){ return { async setSinkId() {} }; } setEnabled(){} setTransmit(){} setReceive(){} close(){} setVolume(){} async resume(){} } },
   });
   return { rooms, render() { cursor = 0; return useVhfRadio('DLH123', observer); } };
 }

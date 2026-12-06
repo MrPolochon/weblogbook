@@ -11,6 +11,7 @@ export class RadioPlayback {
       this.nodes.set(element, { source, gain });
     }
     this.setVolume(element, volume);
+    return boost ? this.context! : element;
   }
   setVolume(element: HTMLAudioElement, volume: number) {
     const node = this.nodes.get(element);

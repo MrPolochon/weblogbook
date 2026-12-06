@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioPresets, ConnectionState, LocalAudioTrack, Room, RoomEvent, Track } from '@/lib/cloudflare/client';
 import { frequencyToRoomName, isValidVhfFrequency } from '@/lib/vhf-frequencies';
 import { RadioPlayback } from '@/lib/radio-playback';
+import { RadioOutputRouter } from '@/lib/radio-output';
 import { radioDesktop } from '@/lib/radio-desktop';
 import { RadioSquelch } from '@/lib/radio-squelch';
 import { RadioMicMode, RadioTransmission } from '@/lib/radio-transmission';
@@ -116,6 +117,21 @@ export function useVhfRadio(participantName: string, observer = false) {
   const [error, setError] = useState('');
   const [micNotice, setMicNotice] = useState('');
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [outputDeviceId, setOutputDeviceId] = useState('');
+  const [outputNotice, setOutputNotice] = useState('');
+  const output = useRef<RadioOutputRouter | null>(null);
+  if (!output.current) output.current = new RadioOutputRouter((id, notice) => {
+    setOutputDeviceId(id);
+    setOutputNotice(notice);
+    try { localStorage.setItem('combox-output-device', id); } catch { /* Optional storage. */ }
+  });
+  const selectOutputDevice = useCallback((id: string) => output.current!.select(id), []);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('combox-output-device');
+      if (saved) void selectOutputDevice(saved);
+    } catch { /* Optional storage. */ }
+  }, [selectOutputDevice]);
   const [participants, setParticipants] = useState<{ id: string; name: string; speaking: boolean }[]>([]);
   const [volume, setVolumeState] = useState(0.8);
   const [selcalAlert, setSelcalAlert] = useState<string | null>(null);
@@ -151,6 +167,7 @@ export function useVhfRadio(participantName: string, observer = false) {
     cancelPendingCapture();
     abortRef.current?.abort();
     abortRef.current = null;
+    output.current!.clear();
     soundRef.current?.close();
     soundRef.current = null;
     stopHfStaticBed(hfStaticRef.current);
@@ -307,9 +324,20 @@ export function useVhfRadio(participantName: string, observer = false) {
     setPowered(true);
     if (!retry) retries.current = 0;
     cleanup();
-    try { soundRef.current = new RadioSquelch(volumeRef.current); soundRef.current.setEnabled(effectsRef.current); } catch { /* Sound effects are optional. */ }
+    try {
+      const sound = new RadioSquelch(0);
+      soundRef.current = sound;
+      sound.setEnabled(effectsRef.current);
+      void output.current!.add(sound.getOutput()).then(() => {
+        if (soundRef.current === sound) sound.setVolume(volumeRef.current);
+      });
+    } catch { /* Sound effects are optional. */ }
     if (target.trim() === OCEANIC_HF_FREQUENCY) {
-      hfStaticRef.current = createHfStaticBed(volumeRef.current);
+      const bed = createHfStaticBed(0);
+      hfStaticRef.current = bed;
+      if (bed) void output.current!.add(bed.context).then(() => {
+        if (hfStaticRef.current === bed) bed.gain.gain.value = Math.min(0.14, volumeRef.current * 0.14);
+      });
     }
     const attempt = generation.current;
     setError('');
@@ -356,16 +384,20 @@ export function useVhfRadio(participantName: string, observer = false) {
       room.on(RoomEvent.TrackSubscribed, track => {
         if (track.kind !== Track.Kind.Audio) return;
         const el = track.attach() as HTMLAudioElement;
-        playback.current.attach(el, volumeRef.current, Boolean(radioDesktop()));
+        el.autoplay = false;
+        el.muted = true;
+        const sink = playback.current.attach(el, volumeRef.current, Boolean(radioDesktop()));
         void playback.current.resume().catch(() => setAudioBlocked(true));
         el.setAttribute('playsinline', '');
         el.style.display = 'none';
         document.body.appendChild(el);
         audio.current.set(track.sid!, el);
-        void el.play().catch(() => setAudioBlocked(true));
+        void output.current!.add(sink).then(() => {
+          if (audio.current.get(track.sid!) === el) { el.muted = false; return el.play(); }
+        }).catch(() => setAudioBlocked(true));
       });
       room.on(RoomEvent.TrackUnsubscribed, track => {
-        track.detach().forEach(el => { playback.current.detach(el as HTMLAudioElement); el.remove(); });
+        track.detach().forEach(el => { output.current!.remove(el as HTMLAudioElement); playback.current.detach(el as HTMLAudioElement); el.remove(); });
         audio.current.delete(track.sid!);
       });
       room.on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBlocked(!activeRoom.canPlaybackAudio));
@@ -434,6 +466,7 @@ export function useVhfRadio(participantName: string, observer = false) {
 
   return { powered, effects, setEffects, receiveOnly, connection, frequency, mode, transmitting, preparingMic, micReady, micNotice, error, audioBlocked,
     participants, volume, setVolume, connect, disconnect, setMicMode, resumeAudio,
+    outputDeviceId, outputNotice, selectOutputDevice,
     press, release, releaseAll, selcalAlert, dismissSelcal,
   };
 }

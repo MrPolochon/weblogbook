@@ -86,6 +86,50 @@ test('subscription provider retains per-track errors but rejects top-level error
       { message: 'Cloudflare negotiation refused (invalid_params)' });
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('one receiver failure never unpublishes a speaker for the entire room', async () => {
+  for (const errorCode of ['not_found_track_error', 'empty_track_error', 'session_error']) {
+    const h = harness(), first = h.member('first'), second = h.member('second');
+    const speaker = h.member('speaker', true);
+    await h.send(first, 'subscribe', { peers: ['speaker'] });
+    await h.send(first, 'answer', { sessionDescription: { type: 'answer', sdp: 'answer' } });
+    const firstSubscription = h.room.state(first).subscriptions.speaker;
+    const original = h.room.provider;
+    let fail = true;
+    h.room.provider = async (path, body, ...args) => fail && path.endsWith('tracks/new')
+      ? { tracks: body.tracks.map(track => ({ ...track, errorCode })) }
+      : original(path, body, ...args);
+    const reply = await h.send(second, 'subscribe', { peers: ['speaker'] });
+    assert.deepEqual(reply.result, { tracks: [] });
+    assert.equal(h.room.state(speaker).published, true, `${errorCode} must not silence the publisher for everybody`);
+    assert.equal(h.room.peers(first).find(peer => peer.id === 'speaker').published, true);
+    assert.equal(h.room.state(first).subscriptions.speaker, firstSubscription);
+    assert.equal(h.room.state(second).closed, false);
+    fail = false;
+    const third = h.member('third');
+    assert.equal((await h.send(third, 'subscribe', { peers: ['speaker'] })).result.tracks.length, 1);
+    assert.equal((await h.send(second, 'subscribe', { peers: ['speaker'] })).result.tracks.length, 1);
+    assert.equal(h.room.state(speaker).pubSession, 'publisher-speaker');
+  }
+});
+
+test('heartbeat recovers only stranded legacy publishers, preserving joining stations and OBS', async () => {
+  const h = harness(), stranded = h.member('stranded', true), healthy = h.member('healthy', true);
+  h.room.save(stranded, { ...h.room.state(stranded), published: false, createdAt: Date.now() - 120_000 });
+  const reply = await h.send(stranded, 'ping');
+  assert.match(reply.error, /Reconnexion/);
+  assert.equal(h.room.state(stranded).closed, true);
+  assert.equal(h.room.state(healthy).published, true);
+  assert.equal(h.room.state(healthy).closed, false);
+  const joining = h.member('joining', true);
+  h.room.save(joining, { ...h.room.state(joining), published: false, createdAt: Date.now() });
+  assert.deepEqual((await h.send(joining, 'ping')).result, {});
+  assert.equal(h.room.state(joining).closed, false);
+  const observer = h.member('observer');
+  h.room.save(observer, { ...h.room.state(observer), canPublish: false, createdAt: Date.now() - 120_000 });
+  assert.deepEqual((await h.send(observer, 'ping')).result, {});
+  assert.equal(h.room.state(observer).closed, false);
+});
 test('all unavailable tracks without an offer keep the station connected', async () => {
   const h = harness(), receiver = h.member('receiver'); h.member('gone', true);
   const original = h.room.provider;
@@ -208,4 +252,5 @@ test('server rejects OBS publication before contacting SFU but still allows rece
   assert.match(reply.error,/OBS/);
   assert.ok(!h.calls.slice(before).some(c=>c.path.endsWith('sessions/new')));
 });
+
 

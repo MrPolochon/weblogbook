@@ -13,6 +13,8 @@ import { useVhfRadio } from '@/hooks/useVhfRadio';
 import { isValidVhfFrequency, stepFrequency } from '@/lib/vhf-frequencies';
 import { isRadioTypingTarget, RadioMicMode } from '@/lib/radio-transmission';
 import { isPttKeyCode, radioShortcutLabel } from '@/lib/radio-shortcut';
+import { requestRadioMicrophone, radioMicrophoneError } from '@/lib/radio-microphone';
+import { supportsRadioOutputSelection } from '@/lib/radio-output';
 
 const MODES: { mode: RadioMicMode; label: string }[] = [
   { mode: 'muted', label: 'Micro coupé' }, { mode: 'ptt', label: 'Push-to-talk' }, { mode: 'open', label: 'Micro ouvert' },
@@ -40,6 +42,12 @@ export default function ComBox({ participantName, station, placement = 'floating
   const pendingShortcut = useRef<{code: string; label: string} | null>(null);
   const [inputId, setInputId] = useState('');
   const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [outputSupported, setOutputSupported] = useState(false);
+  const [outputPicker, setOutputPicker] = useState(false);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [deviceNotice, setDeviceNotice] = useState('');
+  const deviceRequest = useRef(0);
   const toolbar = placement === 'toolbar';
   const pathname = usePathname();
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -55,7 +63,10 @@ export default function ComBox({ participantName, station, placement = 'floating
 
   useEffect(() => {
     setDesktop(Boolean(radioDesktop()));
+    setOutputSupported(supportsRadioOutputSelection());
+    setOutputPicker(typeof (navigator.mediaDevices as MediaDevices & { selectAudioOutput?: unknown })?.selectAudioOutput === 'function');
     try {
+      setInputId(localStorage.getItem('combox-input-device') || '');
       const saved = localStorage.getItem('combox-shortcut');
       if (saved && isPttKeyCode(saved)) {
         setShortcut(saved);
@@ -63,6 +74,8 @@ export default function ComBox({ participantName, station, placement = 'floating
       }
     } catch { /* Storage is optional. Microphone mode is never persisted. */ }
   }, []);
+
+  useEffect(() => () => { deviceRequest.current++; }, []);
 
   const { connect, disconnect, press, release, releaseAll } = radio;
   useEffect(() => () => { autoTuned.current = false; disconnect(); }, [disconnect, station?.aeroport, station?.position]);
@@ -239,17 +252,74 @@ export default function ComBox({ participantName, station, placement = 'floating
   useEffect(() => {
     if (!navigator.mediaDevices) return;
     let disposed = false;
-    const refresh = () => navigator.mediaDevices.enumerateDevices().then(devices => {
+    const refresh = (changed = false) => navigator.mediaDevices.enumerateDevices().then(devices => {
       if (disposed) return;
       const microphones = devices.filter(d => d.kind === 'audioinput');
       setInputs(microphones);
+      setOutputs(devices.filter(d => d.kind === 'audiooutput'));
+      if (changed && radio.outputDeviceId && !devices.some(d => d.kind === 'audiooutput' && d.deviceId === radio.outputDeviceId)) {
+        void radio.selectOutputDevice('');
+        setDeviceNotice('Sortie débranchée ou non autorisée : retour à la sortie par défaut.');
+      }
       // Device IDs can change after reconnecting a headset or granting permission.
-      setInputId(selected => microphones.some(d => d.deviceId === selected) ? selected : '');
+      // Before permission, enumeration may hide saved devices. Keep the choice until capture verifies it.
     }).catch(() => {});
     void refresh();
-    navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => { disposed = true; navigator.mediaDevices.removeEventListener('devicechange', refresh); };
-  }, [radio.micReady]);
+    const changed = () => { void refresh(true); };
+    navigator.mediaDevices.addEventListener('devicechange', changed);
+    return () => { disposed = true; navigator.mediaDevices.removeEventListener('devicechange', changed); };
+  }, [radio.micReady, radio.outputDeviceId, radio.selectOutputDevice]);
+
+  async function discoverDevices() {
+    const request = ++deviceRequest.current;
+    const current = () => request === deviceRequest.current;
+    setDeviceBusy(true);
+    setDeviceNotice('');
+    let stream: MediaStream | null = null;
+    try {
+      const captured = await requestRadioMicrophone(inputId, current);
+      stream = captured.stream;
+      stream.getTracks().forEach(track => track.stop());
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (!current()) return;
+      setInputs(devices.filter(d => d.kind === 'audioinput'));
+      setOutputs(devices.filter(d => d.kind === 'audiooutput'));
+      if (captured.usedDefault) {
+        setInputId('');
+        try { localStorage.setItem('combox-input-device', ''); } catch {}
+      }
+      setDeviceNotice(captured.usedDefault ? 'Micro enregistré indisponible : micro par défaut sélectionné.' : 'Micro accessible. Choisis ton entrée puis active le PTT ou le micro ouvert.');
+    } catch (error) {
+      if (current()) setDeviceNotice(radioMicrophoneError(error));
+    } finally {
+      stream?.getTracks().forEach(track => track.stop());
+      if (current()) setDeviceBusy(false);
+    }
+  }
+
+  function chooseInput(id: string) {
+    releaseAll();
+    void radio.setMicMode('muted');
+    setInputId(id);
+    try { localStorage.setItem('combox-input-device', id); } catch {}
+    setDeviceNotice('Entrée sélectionnée. Réactive le PTT ou le micro ouvert pour utiliser ce micro.');
+  }
+
+  async function chooseOutput() {
+    const devices = navigator.mediaDevices as MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
+    if (!devices?.selectAudioOutput) return;
+    const request = ++deviceRequest.current;
+    setDeviceBusy(true);
+    setDeviceNotice('');
+    try {
+      const selected = await devices.selectAudioOutput();
+      if (request !== deviceRequest.current) return;
+      setOutputs(previous => [...previous.filter(d => d.deviceId !== selected.deviceId), selected]);
+      await radio.selectOutputDevice(selected.deviceId);
+    } catch {
+      if (request === deviceRequest.current) setDeviceNotice('Sélection de sortie annulée ou refusée. La sortie actuelle est conservée.');
+    } finally { if (request === deviceRequest.current) setDeviceBusy(false); }
+  }
 
   function tune() {
     if (!isValidVhfFrequency(selected)) return;
@@ -308,7 +378,7 @@ export default function ComBox({ participantName, station, placement = 'floating
           {receiveOnly && <p role="status" className="mb-3 rounded-lg bg-sky-950 p-2 text-xs text-sky-200">OBS : écoute uniquement. Un plan de vol actif est nécessaire pour émettre depuis l’espace pilote.</p>}
           <div role="group" aria-label="Mode du microphone radio" className="mb-3 grid grid-cols-3 gap-1">
             {MODES.map(item => <button key={item.mode} type="button" aria-pressed={radio.mode === item.mode}
-              disabled={item.mode !== 'muted' && (receiveOnly || !connected || radio.preparingMic)} onClick={() => void radio.setMicMode(item.mode, inputId)}
+              disabled={item.mode !== 'muted' && (receiveOnly || !connected || radio.preparingMic || deviceBusy)} onClick={() => void radio.setMicMode(item.mode, inputId)}
               className={`${toolbar ? 'min-h-10' : 'min-h-12'} rounded-lg border px-1 py-2 text-xs disabled:opacity-40 ${radio.mode === item.mode ? 'border-sky-400 bg-sky-950 text-sky-100' : 'border-slate-700 hover:bg-slate-800'}`}>{item.label}</button>)}
           </div>
           {!receiveOnly && radio.mode === 'ptt' && <button type="button" disabled={!connected || !radio.micReady} aria-pressed={radio.transmitting}
@@ -332,14 +402,36 @@ export default function ComBox({ participantName, station, placement = 'floating
           {connected && <div className="mb-3 max-h-24 overflow-y-auto text-xs text-slate-300" aria-label="Participants sur la fréquence">
             {!radio.participants.length ? <p>Aucun autre participant sur cette fréquence.</p> : radio.participants.map(p => <p key={p.id} className={p.speaking ? 'text-emerald-300' : ''}>{p.speaking ? '● ' : '○ '}{p.name}</p>)}
           </div>}
+          <div className="mb-3 space-y-2 border-t border-slate-700 pt-3 text-xs" aria-label="Périphériques audio">
+            {!receiveOnly && <>
+              <label className="block">Entrée audio — microphone
+                <select aria-label="Entrée audio — microphone" value={inputId} disabled={deviceBusy || radio.preparingMic} onChange={e => chooseInput(e.target.value)} className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2">
+                  <option value="">Microphone par défaut</option>
+                  {inputId && !inputs.some(d => d.deviceId === inputId) && <option value={inputId}>Microphone enregistré — vérifier l’accès</option>}
+                  {inputs.filter(d => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
+                </select>
+              </label>
+              <button type="button" disabled={deviceBusy || radio.preparingMic || radio.mode !== 'muted'} onClick={() => void discoverDevices()} className={`${button} disabled:opacity-50`}>
+                {deviceBusy ? 'Vérification…' : 'Vérifier le micro / actualiser les périphériques'}
+              </button>
+              <p className="text-slate-400">La vérification demande l’accès au micro sans rien transmettre. Pour la lancer, coupe d’abord le micro.</p>
+            </>}
+            <label className="block">Sortie audio — casque / haut-parleurs
+              <select aria-label="Sortie audio — casque / haut-parleurs" value={radio.outputDeviceId} disabled={!outputSupported || deviceBusy} onChange={e => void radio.selectOutputDevice(e.target.value)} className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2 disabled:opacity-50">
+                <option value="">Sortie par défaut de l’appareil</option>
+                {radio.outputDeviceId && !outputs.some(d => d.deviceId === radio.outputDeviceId) && <option value={radio.outputDeviceId}>Sortie enregistrée</option>}
+                {outputs.filter(d => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Sortie audio ${i + 1}`}</option>)}
+              </select>
+            </label>
+            {outputSupported && outputPicker && <button type="button" disabled={deviceBusy} onClick={() => void chooseOutput()} className={button}>Choisir une autre sortie audio</button>}
+            {!outputSupported && <p className="text-slate-400">Ce navigateur utilise la sortie choisie dans les paramètres audio de l’appareil.</p>}
+            {deviceNotice && <p role="status" className="text-amber-200">{deviceNotice}</p>}
+            {radio.outputNotice && <p role="status" className="text-amber-200">{radio.outputNotice}</p>}
+          </div>
           {!receiveOnly && <details className="border-t border-slate-700 pt-2 text-xs" onToggle={event => {
             if (!event.currentTarget.open) { setCapturingShortcut(false); pendingShortcut.current = null; }
           }}>
-            <summary className="cursor-pointer py-1 text-slate-300">Microphone et raccourci facultatif</summary>
-            <label className="mt-2 block">Microphone <select value={inputId} disabled={radio.mode !== 'muted' || radio.preparingMic} onChange={e => setInputId(e.target.value)} className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2">
-              <option value="">Microphone par défaut</option>{inputs.filter(d => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
-            </select></label>
-            <p className="mt-1 text-slate-400">Coupe le micro pour changer de périphérique.</p>
+            <summary className="cursor-pointer py-1 text-slate-300">Raccourci PTT facultatif</summary>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span>Touche PTT : <kbd className="rounded bg-slate-800 px-2 py-1">{shortcut ? shortcutLabel || radioShortcutLabel(shortcut) : 'Aucune'}</kbd></span>
               <button type="button" aria-pressed={capturingShortcut} onClick={() => { releaseAll(); pendingShortcut.current = null; setShortcutError(''); setCapturingShortcut(value => !value); }}
