@@ -9,7 +9,6 @@ import CopyAtisButton from '@/components/CopyAtisButton';
 
 const TICKER_INTERVAL_MS = 30000;
 
-
 interface OverviewLite {
   any_broadcasting?: boolean;
   broadcasting?: boolean;
@@ -27,16 +26,10 @@ export default function AtcAtisTicker() {
 
   const fetchStatus = async () => {
     try {
-      // Utilise l'endpoint consolide /overview qui retourne deja le focused atis_text.
       const data = await getSharedAtisOverview<OverviewLite>();
-      {
-        // Champ legacy "broadcasting" = focused mine ou 1ere active.
-        // Pour le ticker, on utilise any_broadcasting pour afficher le texte
-        // meme si l'ATC ne controle aucun ATIS (info pour les autres).
-        setBroadcasting(Boolean(data.any_broadcasting ?? data.broadcasting));
-        setAtisText(data.atis_text ?? null);
-        setTickerVisible(data.atis_ticker_visible ?? true);
-      }
+      setBroadcasting(Boolean(data.any_broadcasting ?? data.broadcasting));
+      setAtisText(data.atis_text ?? null);
+      setTickerVisible(data.atis_ticker_visible ?? true);
     } catch (e) {
       console.error('ATIS ticker overview:', e);
     }
@@ -68,21 +61,23 @@ export default function AtcAtisTicker() {
   if (!showScrollingText) {
     return (
       <div
-        className={`flex items-center justify-between gap-2 border-b px-4 py-2.5 ${
-          isDark ? 'border-slate-800 bg-slate-950/50 backdrop-blur-md' : 'border-slate-700 bg-slate-800/50'
+        className={`flex items-center justify-between gap-2 border-b px-4 py-2 ${
+          isDark
+            ? 'border-slate-800 bg-slate-950/50 backdrop-blur-md'
+            : 'border-slate-200 bg-slate-50'
         }`}
       >
-        <span className={`text-sm ${isDark ? 'text-slate-400' : 'text-slate-400'}`}>
+        <span className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
           {broadcasting ? (tickerVisible ? 'Chargement ATIS...' : 'Ticker ATIS masqué') : 'ATIS inactif'}
         </span>
         <CopyAtisButton text={atisText} />
         <button
           onClick={toggleTicker}
           disabled={loading || !broadcasting}
-          className={`rounded-xl p-1.5 ${
+          className={`rounded-lg p-1.5 transition-colors ${
             isDark
               ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-              : 'text-slate-400 hover:bg-slate-700'
+              : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900'
           } disabled:cursor-not-allowed disabled:opacity-40`}
           title={
             broadcasting
@@ -100,8 +95,10 @@ export default function AtcAtisTicker() {
 
   return (
     <div
-      className={`flex items-center gap-2 overflow-hidden border-b ${
-        isDark ? 'border-slate-800 bg-slate-950/55 backdrop-blur-md' : 'border-slate-700 bg-slate-800/50'
+      className={`flex items-center gap-2 overflow-hidden border-b px-2 ${
+        isDark
+          ? 'border-slate-800 bg-slate-950/55 backdrop-blur-md'
+          : 'border-slate-200 bg-sky-50/70'
       }`}
     >
       <div className="flex-1 min-w-0 py-2 overflow-hidden">
@@ -109,19 +106,23 @@ export default function AtcAtisTicker() {
           className="whitespace-nowrap inline-block"
           style={{ animation: `scroll-left ${TICKER_INTERVAL_MS / 1000}s linear infinite` }}
         >
-          <span className={`text-sm font-mono ${isDark ? 'text-slate-200' : 'text-slate-300'}`}>{atisText}</span>
-          <span className={`mx-8 ${isDark ? 'text-sky-500/70' : 'text-slate-400'}`}> • </span>
-          <span className={`text-sm font-mono ${isDark ? 'text-slate-200' : 'text-slate-300'}`}>{atisText}</span>
+          <span className={`text-sm font-mono font-medium ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+            {atisText}
+          </span>
+          <span className={`mx-8 ${isDark ? 'text-sky-500/70' : 'text-sky-600'}`}> • </span>
+          <span className={`text-sm font-mono font-medium ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+            {atisText}
+          </span>
         </div>
       </div>
       <CopyAtisButton text={atisText} />
       <button
         onClick={toggleTicker}
         disabled={loading}
-        className={`flex-shrink-0 rounded-xl p-2 ${
+        className={`flex-shrink-0 rounded-lg p-2 transition-colors ${
           isDark
             ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-            : 'text-slate-400 hover:bg-slate-700'
+            : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900'
         } disabled:opacity-40`}
         title="Masquer le ticker ATIS"
       >
