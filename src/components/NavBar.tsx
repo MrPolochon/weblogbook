@@ -150,13 +150,13 @@ export default function NavBar({
     };
   }, [menuOpen, mobileOpen, accountOpen]);
 
-  // Position sécurisée du mega-menu
+  // Position sécurisée du mega-menu 3 colonnes
   useEffect(() => {
     if (!menuOpen) return;
     function reposition() {
       if (!triggerRef.current) return;
       const r = triggerRef.current.getBoundingClientRect();
-      const menuWidth = 540;
+      const menuWidth = Math.min(720, window.innerWidth - 24);
       const maxLeft = Math.max(12, window.innerWidth - menuWidth - 12);
       setDropdownPos({ top: r.bottom + 8, left: Math.min(r.left, maxLeft) });
     }
@@ -191,64 +191,81 @@ export default function NavBar({
   const totalAdminBadge =
     pendingVolsCount + adminPlansEnAttenteCount + adminPasswordResetCount + adminAeroschoolCount;
 
-  const piloteSections: PiloteSection[] = [
-    {
-      label: 'Vol',
-      items: [
-        { href: '/pilote', label: 'Salle de préparation', icon: LayoutDashboard, badge: 0 },
-        { href: '/logbook', label: 'Carnet de vol', icon: BookOpen, badge: 0 },
-        { href: '/logbook/depot-plan-vol', label: 'Déposer un plan', icon: Plane, badge: 0 },
-        { href: '/logbook/plans-vol', label: 'Mes plans de vol', icon: FileText, badge: 0 },
-        { href: '/marche-passagers', label: 'Marché passagers', icon: Map, badge: 0 },
-        { href: '/marche-cargo', label: 'Marché cargo', icon: Package, badge: 0 },
-      ],
-    },
-    {
-      label: 'Communauté',
-      items: [
-        { href: '/messagerie', label: 'Messagerie', icon: Mail, badge: totalMessagesBadge },
-        { href: '/annuaire', label: 'Annuaire', icon: BookUser, badge: 0 },
-        ...(hasCompagnie
-          ? [
-              { href: '/ma-compagnie', label: 'Ma compagnie', icon: Building2, badge: 0 },
-              { href: '/alliance', label: 'Alliance', icon: Users, badge: allianceInvitationsCount },
-            ]
-          : []),
-        ...(isArmee || isAdmin ? [{ href: '/militaire', label: 'Espace militaire', icon: Shield, badge: 0 }] : []),
-      ],
-    },
-    {
-      label: 'Finance & Marché',
-      items: [
-        { href: '/felitz-bank', label: 'Felitz Bank', icon: Landmark, badge: 0 },
-        { href: '/marketplace', label: 'Marketplace', icon: Package, badge: 0 },
-        { href: '/hangar-market', label: 'Hangar Market', icon: Store, badge: 0 },
-      ],
-    },
-    {
-      label: 'Outils',
-      items: [
-        ...(isReparateur || isPdg ? [{ href: '/reparation', label: 'Réparation', icon: Wrench, badge: 0 }] : []),
-        { href: '/inventaire', label: 'Mes avions', icon: Plane, badge: 0 },
-        { href: '/perf-ptfs', label: 'Calculateur perf', icon: Gauge, badge: 0 },
-      ],
-    },
-    {
-      label: 'Infos & Docs',
-      items: [
-        { href: '/documents', label: 'Documents', icon: FileText, badge: 0 },
-        { href: '/notams', label: 'NOTAMs', icon: ScrollText, badge: 0 },
-        { href: '/app/calendrier', label: 'Calendrier', icon: CalendarDays, badge: 0 },
-        { href: '/aeroschool', label: 'AeroSchool', icon: GraduationCap, badge: 0 },
-        { href: '/livret-progression', label: 'Livret CAT', icon: BookOpen, badge: 0 },
-        { href: '/manuel-controleur', label: 'Manuel contrôleur', icon: BookOpen, badge: 0 },
-        { href: '/code-de-conduite', label: 'Code de conduite', icon: ScrollText, badge: 0 },
-        { href: '/avis-web', label: 'Avis Web', icon: Users, badge: 0 },
-        { href: '/classement', label: 'Classement', icon: Trophy, badge: 0 },
-        { href: '/signalement', label: 'Déposer un signalement', icon: AlertTriangle, badge: 0 },
-      ],
-    },
-  ].filter((s) => s.items.length > 0);
+  const volSection: PiloteSection = {
+    label: 'Vol',
+    items: [
+      { href: '/pilote', label: 'Salle de préparation', icon: LayoutDashboard, badge: 0 },
+      { href: '/logbook', label: 'Carnet de vol', icon: BookOpen, badge: 0 },
+      { href: '/logbook/depot-plan-vol', label: 'Déposer un plan', icon: Plane, badge: 0 },
+      { href: '/logbook/plans-vol', label: 'Mes plans de vol', icon: FileText, badge: 0 },
+      { href: '/marche-passagers', label: 'Marché passagers', icon: Map, badge: 0 },
+      { href: '/marche-cargo', label: 'Marché cargo', icon: Package, badge: 0 },
+    ],
+  };
+
+  const financeSection: PiloteSection = {
+    label: 'Finance & Marché',
+    items: [
+      { href: '/felitz-bank', label: 'Felitz Bank', icon: Landmark, badge: 0 },
+      { href: '/marketplace', label: 'Marketplace', icon: Package, badge: 0 },
+      { href: '/hangar-market', label: 'Hangar Market', icon: Store, badge: 0 },
+    ],
+  };
+
+  const communauteSection: PiloteSection = {
+    label: 'Communauté',
+    items: [
+      { href: '/messagerie', label: 'Messagerie', icon: Mail, badge: totalMessagesBadge },
+      { href: '/annuaire', label: 'Annuaire', icon: BookUser, badge: 0 },
+      ...(hasCompagnie
+        ? [
+            { href: '/ma-compagnie', label: 'Ma compagnie', icon: Building2, badge: 0 },
+            { href: '/alliance', label: 'Alliance', icon: Users, badge: allianceInvitationsCount },
+          ]
+        : []),
+      ...(isArmee || isAdmin ? [{ href: '/militaire', label: 'Espace militaire', icon: Shield, badge: 0 }] : []),
+    ],
+  };
+
+  const outilsSection: PiloteSection = {
+    label: 'Outils',
+    items: [
+      ...(isReparateur || isPdg ? [{ href: '/reparation', label: 'Réparation', icon: Wrench, badge: 0 }] : []),
+      { href: '/inventaire', label: 'Mes avions', icon: Plane, badge: 0 },
+      { href: '/perf-ptfs', label: 'Calculateur perf', icon: Gauge, badge: 0 },
+    ],
+  };
+
+  const infosSection: PiloteSection = {
+    label: 'Infos & Docs',
+    items: [
+      { href: '/documents', label: 'Documents', icon: FileText, badge: 0 },
+      { href: '/notams', label: 'NOTAMs', icon: ScrollText, badge: 0 },
+      { href: '/app/calendrier', label: 'Calendrier', icon: CalendarDays, badge: 0 },
+      { href: '/aeroschool', label: 'AeroSchool', icon: GraduationCap, badge: 0 },
+      { href: '/livret-progression', label: 'Livret CAT', icon: BookOpen, badge: 0 },
+      { href: '/manuel-controleur', label: 'Manuel contrôleur', icon: BookOpen, badge: 0 },
+      { href: '/code-de-conduite', label: 'Code de conduite', icon: ScrollText, badge: 0 },
+      { href: '/avis-web', label: 'Avis Web', icon: Users, badge: 0 },
+      { href: '/classement', label: 'Classement', icon: Trophy, badge: 0 },
+      { href: '/signalement', label: 'Déposer un signalement', icon: AlertTriangle, badge: 0 },
+    ],
+  };
+
+  // Répartition équilibrée en 3 colonnes (~9 items max par colonne = aucun scroll)
+  const desktopColumns: PiloteSection[][] = [
+    [volSection, financeSection],
+    [communauteSection, outilsSection],
+    [infosSection],
+  ];
+
+  const allSections: PiloteSection[] = [
+    volSection,
+    communauteSection,
+    financeSection,
+    outilsSection,
+    infosSection,
+  ];
 
   const isRootPilotPage = pathname === '/pilote' || pathname === '/logbook';
   const totalMenuBadge = allianceInvitationsCount;
@@ -272,7 +289,6 @@ export default function NavBar({
         <div className="mx-auto flex h-14 max-w-screen-2xl items-center justify-between gap-2 px-3 sm:px-4">
           {/* ── GAUCHE : Mobile Menu / Desktop Navigation ── */}
           <div className="flex items-center gap-1.5 min-w-0">
-            {/* Bouton hamburger (mobile) */}
             <button
               ref={mobileTriggerRef}
               type="button"
@@ -291,7 +307,6 @@ export default function NavBar({
               )}
             </button>
 
-            {/* Bouton Retour (affiché hors accueil pilote) */}
             {!isRootPilotPage && (
               <button
                 type="button"
@@ -304,9 +319,7 @@ export default function NavBar({
               </button>
             )}
 
-            {/* Navigation Desktop */}
             <nav aria-label="Navigation principale" className="hidden xl:flex items-center gap-1 min-w-0">
-              {/* Mega-menu Espace Pilote */}
               <button
                 ref={triggerRef}
                 type="button"
@@ -405,7 +418,6 @@ export default function NavBar({
               </div>
             )}
 
-            {/* Horloge UTC */}
             <div
               className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 select-none"
               title="Heure UTC"
@@ -416,7 +428,6 @@ export default function NavBar({
               </span>
             </div>
 
-            {/* Accès direct Messagerie */}
             <Link
               href="/messagerie"
               title="Messagerie"
@@ -438,7 +449,6 @@ export default function NavBar({
 
             <NotificationBell />
 
-            {/* Menu Profil compact (Desktop) */}
             <div ref={accountRef} className="relative hidden xl:block">
               <button
                 type="button"
@@ -482,7 +492,6 @@ export default function NavBar({
               )}
             </div>
 
-            {/* Icône Compte (Mobile) */}
             <Link
               href="/compte"
               title="Mon compte"
@@ -499,7 +508,7 @@ export default function NavBar({
         </div>
       </SpaceNavHeader>
 
-      {/* ── Mega-menu Espace Pilote (Desktop, portail) ── */}
+      {/* ── Mega-menu Espace Pilote 3 colonnes (sans scroll) ── */}
       {mounted &&
         menuOpen &&
         createPortal(
@@ -507,42 +516,46 @@ export default function NavBar({
             ref={dropdownRef}
             id="pilot-navigation-menu"
             style={{ position: 'fixed', top: dropdownPos.top, left: dropdownPos.left, zIndex: 9999 }}
-            className="w-[540px] max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-2xl border border-slate-700/70 bg-[#0c1322]/98 backdrop-blur-xl shadow-2xl scrollbar-hide p-3"
+            className="w-[720px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-700/70 bg-[#0c1322]/98 backdrop-blur-xl shadow-2xl p-2.5"
           >
-            <div className="grid grid-cols-2 gap-2">
-              {piloteSections.map((section) => (
-                <div key={section.label} className="rounded-xl bg-slate-900/40 p-2">
-                  <p className="px-2 pb-1.5 pt-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-500 select-none">
-                    {section.label}
-                  </p>
-                  <div className="space-y-0.5">
-                    {section.items.map((item) => {
-                      const Icon = item.icon;
-                      const isActive =
-                        pathname === item.href || (item.href !== '/logbook' && pathname.startsWith(item.href));
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setMenuOpen(false)}
-                          className={cn(
-                            'flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors',
-                            isActive
-                              ? 'bg-sky-500/20 text-sky-200'
-                              : 'text-slate-300 hover:bg-slate-800/80 hover:text-white',
-                          )}
-                        >
-                          <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-sky-400' : 'text-slate-500')} />
-                          <span className="truncate flex-1">{item.label}</span>
-                          {item.badge > 0 && (
-                            <span className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                              {item.badge > 99 ? '99+' : item.badge}
-                            </span>
-                          )}
-                        </Link>
-                      );
-                    })}
-                  </div>
+            <div className="grid grid-cols-3 gap-2">
+              {desktopColumns.map((col, colIdx) => (
+                <div key={colIdx} className="space-y-2">
+                  {col.map((section) => (
+                    <div key={section.label} className="rounded-xl bg-slate-900/45 p-2">
+                      <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-slate-500 select-none">
+                        {section.label}
+                      </p>
+                      <div className="space-y-0.5">
+                        {section.items.map((item) => {
+                          const Icon = item.icon;
+                          const isActive =
+                            pathname === item.href || (item.href !== '/logbook' && pathname.startsWith(item.href));
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setMenuOpen(false)}
+                              className={cn(
+                                'flex items-center gap-2 px-2 py-1 text-xs font-medium rounded-lg transition-colors',
+                                isActive
+                                  ? 'bg-sky-500/20 text-sky-200'
+                                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white',
+                              )}
+                            >
+                              <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-sky-400' : 'text-slate-500')} />
+                              <span className="truncate flex-1">{item.label}</span>
+                              {item.badge > 0 && (
+                                <span className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                                  {item.badge > 99 ? '99+' : item.badge}
+                                </span>
+                              )}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
@@ -598,7 +611,7 @@ export default function NavBar({
                   </Link>
                 )}
 
-                {piloteSections.map((section) => (
+                {allSections.map((section) => (
                   <div key={section.label}>
                     <MobileSectionLabel>{section.label}</MobileSectionLabel>
                     {section.items.map((item) => (
