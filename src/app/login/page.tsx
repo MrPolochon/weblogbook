@@ -4,13 +4,16 @@ import ChristmasSnowfall from '@/components/ChristmasSnowfall';
 import './christmas.css';
 import MajorEventBanner from '@/components/MajorEventBanner';
 
-import React, { Suspense, useEffect, useRef, useState, useMemo, useTransition } from 'react';
+import React, { Suspense, useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { identifiantToEmail } from '@/lib/constants';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
-import { Plane, Radio, Shield, Flame, Download, GraduationCap, AlertTriangle, Mail, Sun, Clock, User, Lock, Wrench, Fingerprint, ScrollText, CalendarDays, Eye, EyeOff } from 'lucide-react';
+import {
+  Plane, Radio, Shield, Flame, Download, GraduationCap, AlertTriangle, Mail,
+  Sun, Clock, User, Lock, Wrench, Fingerprint, ScrollText, CalendarDays, Eye, EyeOff,
+} from 'lucide-react';
 import { authenticateWithPasskey, registerPasskeyOnDevice } from '@/components/PasskeysSection';
 import PasswordlessLogin from '@/components/PasswordlessLogin';
 
@@ -50,11 +53,9 @@ type LoginMode = 'pilote' | 'atc' | 'siavi' | 'ground_crew';
 
 function LoginPageFallback() {
   return (
-    <div className="min-h-screen relative flex items-center justify-center">
+    <div className="h-dvh overflow-hidden relative flex items-center justify-center">
       <div className="absolute inset-0 bg-cover bg-center bg-no-repeat" style={{ backgroundImage: 'url(/mixou-bg.png)' }} />
       <div className="absolute inset-0 bg-slate-950/90" />
-
-
       <p className="relative z-10 text-amber-100">Chargement…</p>
     </div>
   );
@@ -147,7 +148,7 @@ function LoginPageContent() {
     const r = searchParams.get('redirect');
     if (isSafeRedirectPath(r)) {
       setRedirectTo(r === '/siavi' || r.startsWith('/siavi/') ? '/siavi' : r);
-      if(r === '/siavi' || r.startsWith('/siavi/')) {
+      if (r === '/siavi' || r.startsWith('/siavi/')) {
         setMode('siavi');
       }
     }
@@ -294,7 +295,6 @@ function LoginPageContent() {
         targetPath = '/atc';
         setRedirectTo('/atc');
       } else if (mode === 'ground_crew') {
-        // Lire ground_crew de façon optionnelle (colonne absente si migration non encore appliquée)
         let groundCrewAccess = false;
         try {
           const { data: gc } = await supabase.from('profiles')
@@ -311,8 +311,6 @@ function LoginPageContent() {
         targetPath = isSafeRedirectPath(redirectTo) ? redirectTo : '/logbook';
         setRedirectTo(targetPath);
       }
-      // Mémorise le mode/destination choisi pour qu'un /login?step=verify (déclenché par le middleware)
-      // ne fasse pas atterrir un compte ATC/SIAVI sur /logbook après vérification.
       try {
         if (typeof window !== 'undefined') window.sessionStorage.setItem(REDIRECT_STORAGE_KEY, targetPath);
       } catch { /* sessionStorage indispo */ }
@@ -375,9 +373,6 @@ function LoginPageContent() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Code invalide.');
-      // Le code email a déjà validé la connexion. On ne propose la passkey
-      // que sur téléphone (Face ID) — sur PC, Windows affichait sinon une
-      // « clé d'accès » d'un autre compte, puis on entrait quand même.
       const onPhone =
         typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
       if (typeof window !== 'undefined' && window.PublicKeyCredential && onPhone) {
@@ -426,180 +421,191 @@ function LoginPageContent() {
     />
   );
 
-
   return (
-    <div className="login-shell christmas-login min-h-dvh relative flex items-center justify-center px-4 py-3 overflow-x-hidden bg-slate-950">
+    <div className="login-shell christmas-login h-dvh max-h-dvh overflow-hidden relative flex flex-col items-center justify-center px-4 py-2 bg-slate-950 select-none">
       <MajorEventBanner login />
       {fond}
       <LoginChristmasVideo />
       <ChristmasSnowfall />
-      
 
-      
-      <div className="login-content relative z-10 w-full max-w-lg" style={{ paddingBottom: 64 }}>
-        {messageParam === 'discord-not-linked' && <p role="alert" className="rounded-lg bg-red-950/70 p-3 text-sm text-red-200">Ce Discord n’est lié à aucun compte. Connectez-vous avec votre identifiant puis liez Discord depuis votre profil.</p>}
-        {/* Logo / Titre */}
-        <div className="login-heading text-center mb-3">
-          <span className="christmas-greeting">Joyeuses fêtes · PTFS France</span>
-          <div
-            className="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 mb-3 sm:mb-4  overflow-hidden"
-            style={{ border: '1px solid rgba(56,130,255,0.3)', borderRadius: '12px', background: 'rgba(56,130,255,0.15)' }}
-          >
-            {logoImg ? (
-              <img
-                key={logoImg}
-                src={logoImg}
-                alt=""
-                aria-hidden="true"
-                className="w-full h-full object-cover object-center"
-                style={{
-                  borderRadius: '11px',
-                  opacity: logoFade ? 1 : 0,
-                  transition: 'opacity 0.35s ease',
-                }}
-              />
-            ) : (
-              <Shield className="h-10 w-10" style={{ color: '#6aa0ff' }} />
-            )}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight animate-init animate-slide-up delay-200">PTFS Logbook</h1>
-          <p className="text-cyan-100/80 text-xs sm:text-sm mt-1.5 sm:mt-2 animate-init animate-slide-up delay-300">Votre réseau aérien</p>
-        </div>
-
-        {/* Sélecteur de mode (masqué lors de l'étape email/code) */}
-        {step === 'form' && (
-        <div className="login-modes space-y-2 mb-3 animate-init animate-reveal-blur delay-400">
-          {/* Ligne principale : Pilote | ATC | SIAVI */}
-          <div className="flex gap-2 p-1 bg-slate-900/45 rounded-2xl backdrop-blur-md border border-white/10 shadow-xl shadow-cyan-950/30">
-            <button
-              type="button"
-              onClick={() => { setMode('pilote'); setRedirectTo('/logbook'); }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 sm:py-3.5 px-2 sm:px-3 rounded-xl font-semibold transition-all duration-300 ${
-                mode === 'pilote'
-                  ? 'bg-sky-500 text-white'
-                  : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
-              }`}
-            >
-              <Plane className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
-              <span className="text-xs sm:text-sm">Pilote</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode('atc'); setRedirectTo('/atc'); }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 sm:py-3.5 px-2 sm:px-3 rounded-xl font-semibold transition-all duration-300 ${
-                mode === 'atc'
-                  ? 'bg-sky-500 text-white'
-                  : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
-              }`}
-            >
-              <Radio className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
-              <span className="text-xs sm:text-sm">ATC</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode('siavi'); setRedirectTo('/siavi'); }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 sm:py-3.5 px-2 sm:px-3 rounded-xl font-semibold transition-all duration-300 ${
-                mode === 'siavi'
-                  ? 'bg-sky-500 text-white'
-                  : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
-              }`}
-            >
-              <Flame className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
-              <span className="text-xs sm:text-sm">SIAVI</span>
-            </button>
-          </div>
-          {/* Ligne secondaire : Ground Crew */}
-          <button
-            type="button"
-            onClick={() => { setMode('ground_crew'); setRedirectTo('/ground'); }}
-            className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-semibold text-sm transition-all duration-300 border ${
-              mode === 'ground_crew'
-                ? 'bg-orange-500/25 border-orange-500/60 text-orange-200 shadow-lg shadow-orange-500/20'
-                : 'bg-orange-500/5 border-orange-500/20 text-orange-300/70 hover:bg-orange-500/15 hover:border-orange-500/40 hover:text-orange-200'
-            }`}
-          >
-            <Wrench className="h-4 w-4 shrink-0" />
-            <span>Espace Ground Crew</span>
-            {mode === 'ground_crew' && (
-              <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-orange-500/30 text-orange-200">
-                SÉLECTIONNÉ
-              </span>
-            )}
-          </button>
-        </div>
+      <div className="login-content relative z-10 w-full max-w-md flex flex-col justify-center gap-2.5">
+        {messageParam === 'discord-not-linked' && (
+          <p role="alert" className="rounded-lg bg-red-950/80 border border-red-500/40 px-3 py-2 text-xs text-red-200">
+            Ce Discord n’est lié à aucun compte. Connectez-vous avec votre identifiant puis liez Discord depuis votre profil.
+          </p>
         )}
 
+        {/* En-tête compact */}
+        <div className="login-heading flex flex-col items-center text-center">
+          <span className="christmas-greeting text-[11px] mb-1">Joyeuses fêtes · PTFS France</span>
+          <div className="flex items-center gap-3">
+            <div
+              className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 shrink-0 overflow-hidden"
+              style={{ border: '1px solid rgba(56,130,255,0.3)', borderRadius: '11px', background: 'rgba(56,130,255,0.15)' }}
+            >
+              {logoImg ? (
+                <img
+                  key={logoImg}
+                  src={logoImg}
+                  alt=""
+                  aria-hidden="true"
+                  className="w-full h-full object-cover object-center"
+                  style={{
+                    borderRadius: '10px',
+                    opacity: logoFade ? 1 : 0,
+                    transition: 'opacity 0.35s ease',
+                  }}
+                />
+              ) : (
+                <Shield className="h-6 w-6" style={{ color: '#6aa0ff' }} />
+              )}
+            </div>
+            <div className="text-left">
+              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-tight animate-init animate-slide-up delay-200">
+                PTFS Logbook
+              </h1>
+              <p className="text-cyan-100/75 text-xs animate-init animate-slide-up delay-300">
+                Votre réseau aérien
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Sélecteur de mode compact */}
+        {step === 'form' && (
+          <div className="login-modes space-y-1.5 animate-init animate-reveal-blur delay-400">
+            <div className="flex gap-1.5 p-1 bg-slate-900/60 rounded-xl backdrop-blur-md border border-white/10 shadow-lg">
+              <button
+                type="button"
+                onClick={() => { setMode('pilote'); setRedirectTo('/logbook'); }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
+                  mode === 'pilote'
+                    ? 'bg-sky-500 text-white'
+                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                }`}
+              >
+                <Plane className="h-4 w-4 shrink-0" />
+                <span className="text-xs sm:text-sm">Pilote</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('atc'); setRedirectTo('/atc'); }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
+                  mode === 'atc'
+                    ? 'bg-sky-500 text-white'
+                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                }`}
+              >
+                <Radio className="h-4 w-4 shrink-0" />
+                <span className="text-xs sm:text-sm">ATC</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('siavi'); setRedirectTo('/siavi'); }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
+                  mode === 'siavi'
+                    ? 'bg-sky-500 text-white'
+                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                }`}
+              >
+                <Flame className="h-4 w-4 shrink-0" />
+                <span className="text-xs sm:text-sm">SIAVI</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => { setMode('ground_crew'); setRedirectTo('/ground'); }}
+              className={`w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl font-semibold text-xs transition-all duration-200 border ${
+                mode === 'ground_crew'
+                  ? 'bg-orange-500/25 border-orange-500/60 text-orange-200'
+                  : 'bg-orange-500/10 border-orange-500/20 text-orange-300/75 hover:bg-orange-500/15 hover:border-orange-500/40 hover:text-orange-200'
+              }`}
+            >
+              <Wrench className="h-3.5 w-3.5 shrink-0" />
+              <span>Espace Ground Crew</span>
+              {mode === 'ground_crew' && (
+                <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-orange-500/30 text-orange-200">
+                  ACTIF
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* Alertes contextuelles compactes */}
         {showTestEchoue && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <AlertTriangle className="h-6 w-6 text-amber-400 shrink-0" />
-            <p className="text-amber-200 font-medium">Test échoué : temps terminé.</p>
+          <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center gap-2 text-xs text-amber-200 font-medium">
+            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+            <span>Test échoué : temps terminé.</span>
           </div>
         )}
         {showCompteCree && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <p className="text-emerald-200 font-medium">Compte créé. Connectez-vous avec vos identifiants puis saisissez le code envoyé à votre email.</p>
+          <div className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-xs text-emerald-200 font-medium">
+            Compte créé. Connectez-vous puis saisissez le code envoyé à votre email.
           </div>
         )}
         {showAdminOnly && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <AlertTriangle className="h-6 w-6 text-amber-400 shrink-0" />
-            <p className="text-amber-200 font-medium">Les connexions sont temporairement réservées aux administrateurs.</p>
+          <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center gap-2 text-xs text-amber-200 font-medium">
+            <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+            <span>Connexions temporairement réservées aux administrateurs.</span>
           </div>
         )}
         {showInactivity && step === 'form' && (
           <div
-            className="mb-4 flex items-center gap-2 animate-init animate-reveal-blur"
-            style={{ borderLeft: '2px solid #ffc94a', borderRadius: '0 6px 6px 0', padding: '7px 10px' }}
+            className="flex items-center gap-2"
+            style={{ borderLeft: '2px solid #ffc94a', borderRadius: '0 6px 6px 0', padding: '4px 10px' }}
           >
-            <Clock className="shrink-0" style={{ color: '#ffc94a', width: '13px', height: '13px' }} />
-            <p style={{ color: '#ffc94a', fontSize: '12px' }}>Session expirée après inactivité.</p>
+            <Clock className="shrink-0" style={{ color: '#ffc94a', width: '12px', height: '12px' }} />
+            <p style={{ color: '#ffc94a', fontSize: '11px' }}>Session expirée après inactivité.</p>
           </div>
         )}
         {showSecurityLogout && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <AlertTriangle className="h-6 w-6 text-red-400 shrink-0" />
-            <p className="text-red-200 font-medium">Déconnexion de sécurité (code d&apos;approbation incorrect). Reconnectez-vous.</p>
+          <div className="px-3 py-2 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center gap-2 text-xs text-red-200 font-medium">
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>Déconnexion de sécurité (code incorrect). Reconnectez-vous.</span>
           </div>
         )}
         {showPasswordReset && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <p className="text-emerald-200 font-medium">Mot de passe réinitialisé. Connectez-vous avec votre nouveau mot de passe.</p>
+          <div className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-xs text-emerald-200 font-medium">
+            Mot de passe réinitialisé. Connectez-vous avec votre nouveau mot de passe.
           </div>
         )}
         {showDiscordRemoved && step === 'form' && (
-          <div className="mb-4 p-4 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center gap-3 animate-init animate-reveal-blur">
-            <AlertTriangle className="h-6 w-6 text-red-400 shrink-0" />
-            <p className="text-red-200 font-medium">Ce compte n&apos;est plus autorisé via le serveur Discord requis.</p>
+          <div className="px-3 py-2 rounded-xl bg-red-500/20 border border-red-500/40 flex items-center gap-2 text-xs text-red-200 font-medium">
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>Ce compte n&apos;est plus autorisé via le serveur Discord requis.</span>
           </div>
         )}
 
-        {/* Formulaire : identifiant / mot de passe */}
+        {/* Formulaire principal */}
         {step === 'form' && (
-          <div className="login-card card bg-slate-900 border-slate-700">
-            <div className="login-intro mb-3 px-1">
+          <div className="login-card card bg-slate-900/95 border-slate-700/80 !p-4 sm:!p-5 shadow-2xl">
+            <div className="login-intro mb-2.5 flex items-center justify-between gap-2">
               <span
                 className="inline-flex items-center gap-1"
-                style={{ background: 'rgba(56,130,255,0.1)', border: '0.5px solid rgba(56,130,255,0.2)', borderRadius: '4px', fontSize: '9px', color: '#6aa0ff', letterSpacing: '0.06em', padding: '2px 6px' }}
+                style={{ background: 'rgba(56,130,255,0.12)', border: '0.5px solid rgba(56,130,255,0.25)', borderRadius: '4px', fontSize: '9px', color: '#6aa0ff', letterSpacing: '0.06em', padding: '2px 6px' }}
               >
                 <Sun className="shrink-0" style={{ width: '9px', height: '9px' }} />
                 CONNEXION SÉCURISÉE
               </span>
-              <p className="mt-2 text-sm text-cyan-50/80">Un seul compte pour tous vos espaces.</p>
+              <span className="text-[11px] text-cyan-50/60">Un seul compte pour tous vos espaces</span>
             </div>
-            <form onSubmit={handleSubmit} className="space-y-4">
+
+            <form onSubmit={handleSubmit} className="space-y-3">
               <div>
-                <label htmlFor="login-username" className="label text-slate-200">Identifiant</label>
+                <label htmlFor="login-username" className="label text-slate-200 text-xs mb-1">Identifiant</label>
                 <div className="relative">
                   <User
                     className="absolute top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ left: '9px', color: 'rgba(200,210,230,0.25)', width: '13px', height: '13px' }}
+                    style={{ left: '10px', color: 'rgba(200,210,230,0.3)', width: '13px', height: '13px' }}
                   />
                   <input
                     id="login-username"
                     type="text"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="input bg-slate-900/50 pl-[30px]"
+                    className="input bg-slate-950/60 pl-[30px] py-2 text-sm"
                     value={identifiant}
                     onChange={(e) => setIdentifiant(e.target.value)}
                     placeholder="Votre identifiant"
@@ -608,34 +614,54 @@ function LoginPageContent() {
                   />
                 </div>
               </div>
+
               <div>
-                <label htmlFor="login-password" className="label text-slate-200">Mot de passe</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="login-password" className="label text-slate-200 text-xs !mb-0">Mot de passe</label>
+                  <button
+                    type="button"
+                    onClick={() => { setStep('forgot'); setForgotMessage(null); setForgotIdentifiantOrEmail(''); }}
+                    className="text-slate-400 hover:text-sky-400 text-[11px] underline"
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                </div>
                 <div className="relative">
                   <Lock
                     className="absolute top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ left: '9px', color: 'rgba(200,210,230,0.25)', width: '13px', height: '13px' }}
+                    style={{ left: '10px', color: 'rgba(200,210,230,0.3)', width: '13px', height: '13px' }}
                   />
                   <input
                     id="login-password"
-                    type={showPassword ? "text" : "password"}
-                    className="input bg-slate-900/50 pl-[30px] pr-12"
+                    type={showPassword ? 'text' : 'password'}
+                    className="input bg-slate-950/60 pl-[30px] pr-10 py-2 text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     required
                     autoComplete="current-password"
                   />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"} aria-pressed={showPassword} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">{showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    aria-pressed={showPassword}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
+
               {error && (
-                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 backdrop-blur-sm">
-                  <p role="alert" className="text-red-400 text-sm font-medium">{error}</p>
+                <div className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/35">
+                  <p role="alert" className="text-red-300 text-xs font-medium">{error}</p>
                 </div>
               )}
+
               <button
                 type="submit"
-                className={`w-full py-3.5 rounded-xl font-medium text-white active:scale-[0.98] transform disabled:opacity-50 transition-colors duration-150 ${
+                className={`w-full py-2.5 rounded-xl font-semibold text-sm text-white active:scale-[0.98] transform disabled:opacity-50 transition-colors duration-150 ${
                   mode === 'ground_crew'
                     ? 'bg-orange-500 hover:bg-orange-400 shadow-lg shadow-orange-500/25'
                     : 'bg-[#3882ff] hover:bg-[#2a6ee0]'
@@ -644,7 +670,7 @@ function LoginPageContent() {
               >
                 {submitting ? (
                   <span className="flex items-center justify-center gap-2">
-                    <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
+                    <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                     </svg>
@@ -656,40 +682,34 @@ function LoginPageContent() {
                       : mode === 'atc' ? 'Accéder à l\'espace ATC'
                       : mode === 'siavi' ? 'Accéder à l’espace SIAVI'
                       : 'Accéder à l\'espace Ground Crew'}
-                    <span className="ml-2">→</span>
+                    <span className="ml-1.5">→</span>
                   </>
                 )}
               </button>
-              <p className="text-center mt-3">
-                <button
-                  type="button"
-                  onClick={() => { setStep('forgot'); setForgotMessage(null); setForgotIdentifiantOrEmail(''); }}
-                  className="text-slate-400 hover:text-sky-400 text-sm underline"
-                >
-                  Mot de passe oublié ?
-                </button>
-              </p>
             </form>
-            <PasswordlessLogin redirectTo={redirectTo} />
+
+            <div className="mt-2.5">
+              <PasswordlessLogin redirectTo={redirectTo} />
+            </div>
           </div>
         )}
 
         {/* Étape : mot de passe oublié */}
         {step === 'forgot' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
-            <h2 className="text-lg font-semibold text-slate-200 mb-2">Mot de passe oublié</h2>
-            <p className="text-slate-400 text-sm mb-4">Indiquez votre identifiant de connexion ou l&apos;adresse email enregistrée sur votre compte.</p>
-            <div className="space-y-4">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <h2 className="text-base font-semibold text-slate-100 mb-1.5">Mot de passe oublié</h2>
+            <p className="text-slate-400 text-xs mb-3">Indiquez votre identifiant ou l&apos;adresse email enregistrée sur votre compte.</p>
+            <div className="space-y-3">
               <input
                 type="text"
-                className="input bg-slate-900/50 w-full"
+                className="input bg-slate-900/60 w-full py-2 text-sm"
                 value={forgotIdentifiantOrEmail}
                 onChange={(e) => setForgotIdentifiantOrEmail(e.target.value)}
                 placeholder="Identifiant ou email"
                 autoComplete="username email"
               />
               {forgotMessage && (
-                <p className={forgotMessage.type === 'ok' ? 'text-emerald-400 text-sm' : 'text-red-400 text-sm'}>
+                <p className={forgotMessage.type === 'ok' ? 'text-emerald-400 text-xs' : 'text-red-400 text-xs'}>
                   {forgotMessage.text}
                 </p>
               )}
@@ -714,7 +734,7 @@ function LoginPageContent() {
                       setSubmitting(false);
                     }
                   }}
-                  className="btn-primary w-full"
+                  className="btn-primary w-full py-2 text-xs"
                   disabled={submitting || !forgotIdentifiantOrEmail.trim()}
                 >
                   {submitting ? 'Envoi…' : 'Envoyer un lien de réinitialisation'}
@@ -739,12 +759,12 @@ function LoginPageContent() {
                       setSubmitting(false);
                     }
                   }}
-                  className="btn-secondary w-full"
+                  className="btn-secondary w-full py-2 text-xs"
                   disabled={submitting || !forgotIdentifiantOrEmail.trim()}
                 >
                   Demander à un administrateur
                 </button>
-                <button type="button" onClick={() => { setStep('form'); setForgotMessage(null); }} className="text-slate-400 hover:text-slate-200 text-sm">
+                <button type="button" onClick={() => { setStep('form'); setForgotMessage(null); }} className="text-slate-400 hover:text-slate-200 text-xs pt-1">
                   ← Retour à la connexion
                 </button>
               </div>
@@ -752,11 +772,11 @@ function LoginPageContent() {
           </div>
         )}
 
-        {/* Étape : réinitialisation avec token (lien reçu par email) */}
+        {/* Étape : réinitialisation avec token */}
         {step === 'reset' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur">
-            <h2 className="text-lg font-semibold text-slate-200 mb-2">Nouveau mot de passe</h2>
-            <p className="text-slate-400 text-sm mb-4">Choisissez un nouveau mot de passe (au moins 8 caractères).</p>
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <h2 className="text-base font-semibold text-slate-100 mb-1.5">Nouveau mot de passe</h2>
+            <p className="text-slate-400 text-xs mb-3">Choisissez un nouveau mot de passe (8 caractères minimum).</p>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -789,13 +809,13 @@ function LoginPageContent() {
                   setSubmitting(false);
                 }
               }}
-              className="space-y-4"
+              className="space-y-3"
             >
               <div>
-                <label className="label text-slate-200">Nouveau mot de passe</label>
+                <label className="label text-slate-200 text-xs">Nouveau mot de passe</label>
                 <input
                   type="password"
-                  className="input bg-slate-900/50 w-full"
+                  className="input bg-slate-900/60 w-full py-2 text-sm"
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                   required
@@ -804,10 +824,10 @@ function LoginPageContent() {
                 />
               </div>
               <div>
-                <label className="label text-slate-200">Confirmer</label>
+                <label className="label text-slate-200 text-xs">Confirmer</label>
                 <input
                   type="password"
-                  className="input bg-slate-900/50 w-full"
+                  className="input bg-slate-900/60 w-full py-2 text-sm"
                   value={resetConfirm}
                   onChange={(e) => setResetConfirm(e.target.value)}
                   required
@@ -817,27 +837,25 @@ function LoginPageContent() {
               </div>
               {error && (
                 <div className="space-y-1">
-                  <p className="text-red-400 text-sm">{error}</p>
+                  <p className="text-red-400 text-xs">{error}</p>
                   {(error.includes('invalide') || error.includes('expiré')) && (
-                    <p className="text-slate-400 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => { setStep('forgot'); setError(null); setResetPassword(''); setResetConfirm(''); }}
-                        className="text-sky-400 hover:underline"
-                      >
-                        Demander un nouveau lien par email
-                      </button>
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => { setStep('forgot'); setError(null); setResetPassword(''); setResetConfirm(''); }}
+                      className="text-sky-400 hover:underline text-xs"
+                    >
+                      Demander un nouveau lien par email
+                    </button>
                   )}
                 </div>
               )}
-              <button type="submit" className="btn-primary w-full" disabled={submitting}>
+              <button type="submit" className="btn-primary w-full py-2 text-xs" disabled={submitting}>
                 {submitting ? 'Enregistrement…' : 'Enregistrer le mot de passe'}
               </button>
               <button
                 type="button"
                 onClick={() => { setStep('form'); setError(null); setResetToken(''); setResetPassword(''); setResetConfirm(''); router.replace('/login'); }}
-                className="text-slate-400 hover:text-slate-200 text-sm w-full"
+                className="text-slate-400 hover:text-slate-200 text-xs w-full"
               >
                 Retour à la connexion
               </button>
@@ -847,19 +865,19 @@ function LoginPageContent() {
 
         {/* Étape : choix Email ou Biométrie */}
         {step === 'verify' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
-            <h2 className="text-lg font-semibold text-slate-200 mb-2">Vérification de connexion</h2>
-            <p className="text-slate-400 text-sm mb-4">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <h2 className="text-base font-semibold text-slate-100 mb-1.5">Vérification de connexion</h2>
+            <p className="text-slate-400 text-xs mb-3">
               {forceEmail
                 ? 'Reconnexion mensuelle obligatoire : validez votre identité par code email.'
                 : 'Choisissez comment confirmer votre identité pour cette connexion.'}
             </p>
             {error && (
-              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 backdrop-blur-sm mb-4">
-                <p className="text-red-400 text-sm font-medium">{error}</p>
+              <div className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/35 mb-3">
+                <p className="text-red-300 text-xs font-medium">{error}</p>
               </div>
             )}
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={async () => {
@@ -874,9 +892,9 @@ function LoginPageContent() {
                   }
                 }}
                 disabled={submitting}
-                className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white shadow-lg shadow-sky-500/30 disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white shadow-lg shadow-sky-500/30 disabled:opacity-50"
               >
-                <Mail className="h-5 w-5" />
+                <Mail className="h-4 w-4" />
                 {submitting ? 'Envoi…' : 'Code par email'}
               </button>
               {!forceEmail && hasPasskeys && (
@@ -884,38 +902,32 @@ function LoginPageContent() {
                   type="button"
                   onClick={handleBiometricVerify}
                   disabled={submitting}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl font-bold bg-slate-700/80 hover:bg-slate-600/80 text-slate-100 border border-slate-600/50 disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold bg-slate-700/80 hover:bg-slate-600/80 text-slate-100 border border-slate-600/50 disabled:opacity-50"
                 >
-                  <Fingerprint className="h-5 w-5 text-emerald-400" />
+                  <Fingerprint className="h-4 w-4 text-emerald-400" />
                   {submitting ? 'Vérification…' : 'Passkey (biométrie / QR)'}
                 </button>
               )}
             </div>
-            <p className="text-slate-500 text-xs mt-4 text-center">
-              Sur téléphone : Face ID ou empreinte. Sur PC : Windows Hello ou QR téléphone.
-              Le code email reste disponible en secours.
-            </p>
           </div>
         )}
 
-        {/* Étape : proposition d'enregistrement passkey après validation email */}
+        {/* Étape : proposition passkey */}
         {step === 'passkey-offer' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
-            <div className="flex items-center gap-2 text-emerald-300 mb-3">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <div className="flex items-center gap-2 text-emerald-300 mb-2">
               <Fingerprint className="h-5 w-5" />
-              <h2 className="text-lg font-semibold">Connexion validée</h2>
+              <h2 className="text-base font-semibold">Connexion validée</h2>
             </div>
-            <p className="text-slate-300 text-sm mb-4">
-              Souhaitez-vous enregistrer une passkey pour accélérer les prochaines connexions ?
-              Sur PC, utilisez Windows Hello ou scannez un QR avec votre téléphone. Une reconnexion par email
-              restera obligatoire une fois par mois.
+            <p className="text-slate-300 text-xs mb-3">
+              Enregistrer une passkey pour accélérer vos prochaines connexions ? Une reconnexion par email restera obligatoire une fois par mois.
             </p>
             {error && (
-              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 backdrop-blur-sm mb-4">
-                <p className="text-red-400 text-sm font-medium">{error}</p>
+              <div className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/35 mb-3">
+                <p className="text-red-300 text-xs font-medium">{error}</p>
               </div>
             )}
-            <div className="space-y-3">
+            <div className="space-y-2">
               <button
                 type="button"
                 disabled={registeringPasskey}
@@ -930,7 +942,7 @@ function LoginPageContent() {
                   }
                   await doRedirect();
                 }}
-                className="w-full py-3.5 rounded-xl font-bold bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-white shadow-lg shadow-emerald-500/30 disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-white disabled:opacity-50"
               >
                 {registeringPasskey ? 'Enregistrement…' : 'Enregistrer une passkey'}
               </button>
@@ -938,7 +950,7 @@ function LoginPageContent() {
                 type="button"
                 onClick={() => doRedirect()}
                 disabled={registeringPasskey}
-                className="w-full py-2 text-slate-400 hover:text-sky-400 text-sm transition-colors"
+                className="w-full py-1.5 text-slate-400 hover:text-sky-400 text-xs transition-colors"
               >
                 Plus tard
               </button>
@@ -946,22 +958,22 @@ function LoginPageContent() {
           </div>
         )}
 
-        {/* Étape : aucun email défini → demander d'ajouter un email */}
+        {/* Étape : saisie email */}
         {step === 'email' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
-            <p className="text-slate-300 text-sm mb-4">
-              Aucune adresse email n&apos;est enregistrée pour ce compte. Indiquez votre email ci-dessous : un code de confirmation vous sera envoyé. Une fois le code saisi, votre email sera enregistré et utilisé à chaque connexion.
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <p className="text-slate-300 text-xs mb-3">
+              Aucune adresse email n&apos;est enregistrée pour ce compte. Indiquez votre email pour recevoir un code de confirmation.
             </p>
-            <form onSubmit={handleEmailSubmit} className="space-y-5">
+            <form onSubmit={handleEmailSubmit} className="space-y-3">
               <div>
-                <label className="label text-slate-200">Adresse email</label>
+                <label className="label text-slate-200 text-xs">Adresse email</label>
                 <input
                   type="email"
                   inputMode="email"
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  className="input bg-slate-900/50"
+                  className="input bg-slate-900/60 py-2 text-sm"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="vous@exemple.com"
@@ -970,13 +982,13 @@ function LoginPageContent() {
                 />
               </div>
               {error && (
-                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 backdrop-blur-sm">
-                  <p className="text-red-400 text-sm font-medium">{error}</p>
+                <div className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/35">
+                  <p className="text-red-300 text-xs font-medium">{error}</p>
                 </div>
               )}
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white shadow-lg shadow-sky-500/30 disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white disabled:opacity-50"
                 disabled={submitting}
               >
                 {submitting ? 'Envoi…' : 'Envoyer le code'}
@@ -985,29 +997,29 @@ function LoginPageContent() {
           </div>
         )}
 
-        {/* Étape : saisie du code (email déjà défini ou venant d'être saisi) */}
+        {/* Étape : saisie code */}
         {step === 'code' && (
-          <div className="login-card card backdrop-blur-xl bg-slate-800/60 border-slate-700/50 shadow-2xl animate-init animate-reveal-blur delay-500">
-            <div className="flex items-center gap-2 text-slate-300 mb-4">
-              <Mail className="h-5 w-5 text-sky-400" />
-              <p className="text-sm">
+          <div className="login-card card backdrop-blur-xl bg-slate-800/80 border-slate-700/60 !p-5 shadow-2xl">
+            <div className="flex items-start gap-2 text-slate-300 mb-3">
+              <Mail className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+              <p className="text-xs">
                 {forceEmail && (
-                  <span className="block text-amber-300/90 text-xs mb-2">
+                  <span className="block text-amber-300/90 text-[11px] mb-1">
                     Reconnexion mensuelle : validation par email obligatoire.
                   </span>
                 )}
-                Un code de confirmation a été demandé pour <strong className="text-slate-200">{emailMasked || 'votre adresse'}</strong>. Saisissez-le ci-dessous pour valider la connexion. Vérifiez aussi les indésirables et que cette adresse est toujours accessible.
+                Code envoyé à <strong className="text-slate-100">{emailMasked || 'votre adresse'}</strong>. Vérifiez aussi vos indésirables.
               </p>
             </div>
-            <form onSubmit={handleCodeSubmit} className="space-y-5">
+            <form onSubmit={handleCodeSubmit} className="space-y-3">
               <div>
-                <label className="label text-slate-200">Code de vérification</label>
+                <label className="label text-slate-200 text-xs">Code de vérification</label>
                 <input
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
                   maxLength={6}
-                  className="input bg-slate-900/50 text-center text-xl sm:text-2xl tracking-[0.4em] sm:tracking-[0.5em] font-mono"
+                  className="input bg-slate-900/60 text-center text-xl tracking-[0.4em] font-mono py-2"
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000"
@@ -1016,13 +1028,13 @@ function LoginPageContent() {
                 />
               </div>
               {error && (
-                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 backdrop-blur-sm">
-                  <p className="text-red-400 text-sm font-medium">{error}</p>
+                <div className="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/35">
+                  <p className="text-red-300 text-xs font-medium">{error}</p>
                 </div>
               )}
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white shadow-lg shadow-sky-500/30 disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 text-white disabled:opacity-50"
                 disabled={submitting || code.length !== 6}
               >
                 {submitting ? 'Vérification…' : 'Confirmer la connexion'}
@@ -1031,7 +1043,7 @@ function LoginPageContent() {
                 type="button"
                 onClick={handleResendCode}
                 disabled={submitting}
-                className="w-full py-2 text-slate-400 hover:text-sky-400 text-sm transition-colors"
+                className="w-full py-1 text-slate-400 hover:text-sky-400 text-xs transition-colors"
               >
                 Renvoyer le code
               </button>
@@ -1039,51 +1051,50 @@ function LoginPageContent() {
           </div>
         )}
 
-
-        {/* Boutons secondaires */}
-        <div className="login-links mt-3 flex flex-wrap items-center justify-center gap-2 sm:gap-3 animate-init animate-slide-up delay-800">
+        {/* Liens secondaires compacts */}
+        <div className="login-links flex flex-wrap items-center justify-center gap-1.5 animate-init animate-slide-up delay-800">
           <a
             href="https://discord.gg/NfUaC9Kbss"
             target="_blank"
             rel="noopener noreferrer"
-            className="login-join-button inline-flex items-center gap-1.5 rounded-xl border border-purple-400/40 bg-purple-500/20 px-3 py-2 font-semibold text-purple-200 transition-colors hover:bg-purple-500/30"
+            className="login-join-button inline-flex items-center gap-1.5 rounded-xl border border-purple-400/40 bg-purple-500/20 px-2.5 py-1.5 text-xs font-semibold text-purple-200 transition-colors hover:bg-purple-500/30"
           >
             <span>Nous rejoindre</span>
           </a>
           <Link
             href="/aeroschool"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:text-amber-200 hover:bg-amber-500/20 hover:border-amber-500/50 transition-all backdrop-blur-sm group cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition-all text-xs font-semibold"
           >
-            <GraduationCap className="h-4 w-4 sm:h-5 sm:w-5 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="font-semibold text-sm">AeroSchool</span>
+            <GraduationCap className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <span>AeroSchool</span>
           </Link>
           <Link
             href="/calendrier"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-violet-300 hover:text-violet-200 hover:bg-violet-500/20 hover:border-violet-500/50 transition-all backdrop-blur-sm group cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-violet-300 hover:bg-violet-500/20 transition-all text-xs font-semibold"
           >
-            <CalendarDays className="h-4 w-4 sm:h-5 sm:w-5 text-violet-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="font-semibold text-sm">Calendrier</span>
+            <CalendarDays className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+            <span>Calendrier</span>
           </Link>
           <Link
             href="/carte-atc"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/20 hover:border-emerald-500/50 transition-all backdrop-blur-sm group cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 transition-all text-xs font-semibold"
           >
-            <Radio className="h-4 w-4 text-emerald-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="font-semibold text-sm">ODW</span>
+            <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <span>ODW</span>
           </Link>
           <Link
             href="/download"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 hover:text-sky-200 hover:bg-sky-500/20 hover:border-sky-500/50 transition-all backdrop-blur-sm group cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 hover:bg-sky-500/20 transition-all text-xs font-semibold"
           >
-            <Download className="h-4 w-4 text-sky-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="font-semibold text-sm">Téléchargements</span>
+            <Download className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+            <span>Téléchargements</span>
           </Link>
           <Link
             href="/code-de-conduite"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:text-indigo-200 hover:bg-indigo-500/20 hover:border-indigo-500/50 transition-all backdrop-blur-sm group cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20 transition-all text-xs font-semibold"
           >
-            <ScrollText className="h-4 w-4 text-indigo-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="font-semibold text-sm">Code de conduite</span>
+            <ScrollText className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+            <span>Code de conduite</span>
           </Link>
         </div>
       </div>
