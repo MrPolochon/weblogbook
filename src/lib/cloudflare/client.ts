@@ -1,6 +1,6 @@
 /** Audio-only Cloudflare SFU client, shared by the website and Electron.
- * All SFU credentials and room authorization live on the server.
- * Publisher and subscriber SDP exchanges use separate PeerConnections.
+- All SFU credentials and room authorization live on the server.
+- Publisher and subscriber SDP exchanges use separate PeerConnections.
  */
 export enum ConnectionState { Disconnected = 'disconnected', Connecting = 'connecting', Connected = 'connected', Reconnecting = 'reconnecting' }
 export const Track = { Kind: { Audio: 'audio' }, Source: { Microphone: 'microphone' } } as const;
@@ -11,20 +11,50 @@ export const RoomEvent = {
   TrackSubscribed: 'track', TrackUnsubscribed: 'untrack', AudioPlaybackStatusChanged: 'playback', MediaDevicesError: 'deviceError',
 } as const;
 
+type SinkAudioElement = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+
 export class LocalAudioTrack {
   constructor(public mediaStreamTrack: MediaStreamTrack) {}
   stop() { this.mediaStreamTrack.stop(); }
 }
+
 export class RemoteAudioTrack {
   kind = 'audio';
-  private elements = new Set<HTMLAudioElement>();
-  constructor(public sid: string, public mediaStreamTrack: MediaStreamTrack) {}
+  private elements = new Set<SinkAudioElement>();
+  constructor(
+    public sid: string,
+    public mediaStreamTrack: MediaStreamTrack,
+    private getSinkId?: () => string,
+    private onPlaybackBlocked?: () => void,
+  ) {}
   attach() {
-    const el = document.createElement('audio');
+    const el = document.createElement('audio') as SinkAudioElement;
     el.autoplay = true;
+    el.setAttribute('playsinline', 'true');
     el.srcObject = new MediaStream([this.mediaStreamTrack]);
+    const sinkId = this.getSinkId?.();
+    if (sinkId && typeof el.setSinkId === 'function') {
+      void el.setSinkId(sinkId).catch(() => {});
+    }
     this.elements.add(el);
+    void el.play().catch(() => {
+      this.onPlaybackBlocked?.();
+    });
     return el;
+  }
+  async applySinkId(sinkId: string) {
+    for (const el of this.elements) {
+      if (typeof el.setSinkId === 'function') {
+        await el.setSinkId(sinkId).catch(() => {});
+      }
+    }
+  }
+  async resumePlayback() {
+    let ok = true;
+    for (const el of this.elements) {
+      try { await el.play(); } catch { ok = false; }
+    }
+    return ok;
   }
   detach() {
     const elements = [...this.elements];
@@ -33,6 +63,7 @@ export class RemoteAudioTrack {
     return elements;
   }
 }
+
 export type RemoteParticipant = {
   identity: string; name: string; isSpeaking: boolean; audioLevel: number;
   audioTrackPublications: Map<string, { track: RemoteAudioTrack }>;
@@ -47,6 +78,7 @@ type Events = {
   playback: () => void; deviceError: (error: unknown) => void;
 };
 type Options = { audioCaptureDefaults?: MediaTrackConstraints; adaptiveStream?: boolean; dynacast?: boolean };
+
 function waitFor(pc: RTCPeerConnection, event: string, ready: () => boolean, timeout: number) {
   if (ready()) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
@@ -61,10 +93,11 @@ function waitFor(pc: RTCPeerConnection, event: string, ready: () => boolean, tim
     check();
   });
 }
+
 async function description(pc: RTCPeerConnection, offer: boolean) {
   const sdp = offer ? await pc.createOffer() : await pc.createAnswer();
-  // Mono Opus speech: cap bandwidth, preserve FEC, suppress silent transmission.
-  if (sdp.sdp) sdp.sdp = sdp.sdp.replace(/(a=fmtp:\d+ .*minptime[^\r\n]*)/g, '$1;usedtx=1;maxaveragebitrate=24000');
+  // Mono Opus speech: cap bandwidth & preserve FEC, WITHOUT usedtx=1 (breaks PTT & short transmissions on SFU).
+  if (sdp.sdp) sdp.sdp = sdp.sdp.replace(/(a=fmtp:\d+ .*minptime[^\r\n]*)/g, '$1;maxaveragebitrate=24000');
   await pc.setLocalDescription(sdp);
   // Keep TURN available, but do not wait for every redundant TURN URL to time out
   // after a relay has already been allocated and candidates have settled.
@@ -93,6 +126,7 @@ export class Room {
   private subscriber?: RTCPeerConnection;
   private sender?: RTCRtpSender;
   private context?: AudioContext;
+  private silenceOsc?: OscillatorNode;
   private silence?: MediaStreamTrack;
   private microphone?: MediaStream;
   private captureRequest = 0;
@@ -114,13 +148,18 @@ export class Room {
   private publication = {
     mute: async () => { this.microphone?.getAudioTracks().forEach(t => { t.enabled = false; }); },
     unmute: async () => {
-      if (this.canPublish && this.state === ConnectionState.Connected) this.microphone?.getAudioTracks().forEach(t => { t.enabled = true; });
+      if (this.canPublish && this.state === ConnectionState.Connected) {
+        void this.context?.resume().catch(() => {});
+        this.microphone?.getAudioTracks().forEach(t => { t.enabled = true; });
+      }
     },
   };
   readonly localParticipant = {
     publishTrack: async (track: LocalAudioTrack, _options?: unknown) => {
       if (!this.canPublish) throw new Error('OBS : écoute uniquement.');
       if (!this.sender || this.closed) throw new Error('Radio déconnectée.');
+      void this.context?.resume().catch(() => {});
+      track.mediaStreamTrack.enabled = true;
       await this.sender.replaceTrack(track.mediaStreamTrack);
     },
     unpublishTrack: async (track: LocalAudioTrack) => {
@@ -129,6 +168,7 @@ export class Room {
     setMicrophoneEnabled: async (enabled: boolean) => {
       const request = ++this.enableRequest;
       if (!enabled) { ++this.captureRequest; await this.publication.mute(); return; }
+      void this.context?.resume().catch(() => {});
       await this.prepareMicrophone();
       if (request === this.enableRequest) await this.publication.unmute();
     },
@@ -166,7 +206,18 @@ export class Room {
     this.setState(ConnectionState.Connecting);
     this.context = new AudioContext();
     void this.context.resume().catch(() => {});
-    this.silence = this.context.createMediaStreamDestination().stream.getAudioTracks()[0];
+
+    // Generate continuous silent audio frames so WebRTC/SFU establishes RTP flow immediately.
+    const dest = this.context.createMediaStreamDestination();
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    gain.gain.value = 0;
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start();
+    this.silenceOsc = osc;
+    this.silence = dest.stream.getAudioTracks()[0];
+
     const ws = this.ws = new WebSocket(url, ['weblogbook-radio-v1', `ticket.${token}`]);
     ws.onmessage = event => {
       try {
@@ -204,16 +255,16 @@ export class Room {
       this.subscriber.onconnectionstatechange = () => this.checkConnection();
       this.subscriber.ontrack = event => this.receiveTrack(event);
       if (this.canPublish) {
-      this.publisher = new RTCPeerConnection(configuration);
-      this.publisher.onconnectionstatechange = () => this.checkConnection();
-      const transceiver = this.publisher.addTransceiver(this.silence!, { direction: 'sendonly' });
-      this.sender = transceiver.sender;
-      const offer = await description(this.publisher, true);
-      const answer = await this.rpc('publish', { mid: transceiver.mid, sessionDescription: offer });
-      if (!answer.sessionDescription) throw new Error('Réponse audio absente.');
-      await this.publisher.setRemoteDescription(answer.sessionDescription);
-      await waitFor(this.publisher, 'connectionstatechange', () => this.publisher?.connectionState === 'connected', 15_000);
-      await this.rpc('published');
+        this.publisher = new RTCPeerConnection(configuration);
+        this.publisher.onconnectionstatechange = () => this.checkConnection();
+        const transceiver = this.publisher.addTransceiver(this.silence!, { direction: 'sendonly' });
+        this.sender = transceiver.sender;
+        const offer = await description(this.publisher, true);
+        const answer = await this.rpc('publish', { mid: transceiver.mid, sessionDescription: offer });
+        if (!answer.sessionDescription) throw new Error('Réponse audio absente.');
+        await this.publisher.setRemoteDescription(answer.sessionDescription);
+        await waitFor(this.publisher, 'connectionstatechange', () => this.publisher?.connectionState === 'connected', 15_000);
+        await this.rpc('published');
       }
       this.assertOpen();
       this.heartbeat = setInterval(() => {
@@ -280,8 +331,19 @@ export class Room {
     const id = this.midPeers.get(event.transceiver.mid || '');
     if (!id || event.track.kind !== 'audio' || !this.context) return;
     if (this.tracks.get(id)?.mediaStreamTrack === event.track) return;
+    void this.context.resume().catch(() => {});
     this.removeTrack(id);
-    const track = new RemoteAudioTrack(id, event.track);
+    const track = new RemoteAudioTrack(
+      id,
+      event.track,
+      () => this.output,
+      () => {
+        if (this.canPlaybackAudio) {
+          this.canPlaybackAudio = false;
+          this.emit('playback');
+        }
+      },
+    );
     this.tracks.set(id, track);
     this.remoteParticipants.get(id)?.audioTrackPublications.set(id, { track });
     const source = this.context.createMediaStreamSource(new MediaStream([event.track]));
@@ -299,6 +361,9 @@ export class Room {
     const meter = this.meters.get(id); meter?.source.disconnect(); meter?.analyser.disconnect(); this.meters.delete(id);
   }
   private measure() {
+    if (this.context?.state === 'suspended') {
+      void this.context.resume().catch(() => {});
+    }
     let changed = false;
     for (const [id, meter] of this.meters) {
       const peer = this.remoteParticipants.get(id);
@@ -315,10 +380,23 @@ export class Room {
     if (!this.canPublish) throw new Error('OBS : écoute uniquement.');
     if (this.microphone) return;
     const request = ++this.captureRequest;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    const baseAudio: MediaTrackConstraints = {
       echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
-      ...this.options.audioCaptureDefaults, ...(this.input ? { deviceId: { exact: this.input } } : {}),
-    } });
+      ...this.options.audioCaptureDefaults,
+    };
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: this.input ? { ...baseAudio, deviceId: { ideal: this.input } } : baseAudio,
+      });
+    } catch (error) {
+      if (this.input) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+      } else {
+        this.emit('deviceError', error);
+        throw error;
+      }
+    }
     stream.getAudioTracks().forEach(t => { t.enabled = false; });
     if (this.closed || request !== this.captureRequest) { stream.getTracks().forEach(t => t.stop()); throw new Error('Activation du microphone annulée.'); }
     this.microphone = stream;
@@ -328,12 +406,29 @@ export class Room {
   async switchActiveDevice(kind: string, id: string) {
     if (kind === 'audioinput') {
       this.input = id;
-      if (this.microphone) { await this.publication.mute(); this.microphone.getTracks().forEach(t => t.stop()); this.microphone = undefined; await this.prepareMicrophone(); }
-    } else if (kind === 'audiooutput') this.output = id;
+      if (this.microphone) {
+        const wasEnabled = this.microphone.getAudioTracks().some(t => t.enabled);
+        await this.publication.mute();
+        this.microphone.getTracks().forEach(t => t.stop());
+        this.microphone = undefined;
+        await this.prepareMicrophone();
+        if (wasEnabled) await this.publication.unmute();
+      }
+    } else if (kind === 'audiooutput') {
+      this.output = id;
+      for (const track of this.tracks.values()) {
+        await track.applySinkId(id);
+      }
+    }
   }
   async startAudio() {
     await this.context?.resume();
-    this.canPlaybackAudio = this.context?.state === 'running';
+    let playbackOk = this.context?.state === 'running';
+    for (const track of this.tracks.values()) {
+      const resumed = await track.resumePlayback();
+      if (!resumed) playbackOk = false;
+    }
+    this.canPlaybackAudio = playbackOk;
     this.emit('playback');
   }
   async disconnect(_stopTracks = true) {
@@ -345,7 +440,9 @@ export class Room {
     this.microphone?.getTracks().forEach(t => t.stop());
     this.setState(ConnectionState.Disconnected);
     clearInterval(this.heartbeat); clearInterval(this.meterTimer); clearTimeout(this.failureTimer);
-    this.ws?.close(); this.publisher?.close(); this.subscriber?.close(); this.silence?.stop();
+    this.ws?.close(); this.publisher?.close(); this.subscriber?.close();
+    try { this.silenceOsc?.stop(); } catch { /* ignore */ }
+    this.silence?.stop();
     for (const pending of this.requests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Radio déconnectée.')); }
     this.requests.clear();
     for (const id of this.tracks.keys()) this.removeTrack(id);
