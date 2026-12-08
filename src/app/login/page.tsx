@@ -428,20 +428,20 @@ function LoginPageContent() {
       <LoginChristmasVideo />
       <ChristmasSnowfall />
 
-      <div className="login-content relative z-10 w-full max-w-md flex flex-col justify-center gap-2.5">
+      <div className="login-content relative z-10 w-full max-w-lg flex flex-col justify-center gap-2.5">
         {messageParam === 'discord-not-linked' && (
           <p role="alert" className="rounded-lg bg-red-950/80 border border-red-500/40 px-3 py-2 text-xs text-red-200">
             Ce Discord n’est lié à aucun compte. Connectez-vous avec votre identifiant puis liez Discord depuis votre profil.
           </p>
         )}
 
-        {/* En-tête compact */}
+        {/* En-tête compact sur une ligne */}
         <div className="login-heading flex flex-col items-center text-center">
           <span className="christmas-greeting text-[11px] mb-1">Joyeuses fêtes · PTFS France</span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-center gap-3">
             <div
-              className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 shrink-0 overflow-hidden"
-              style={{ border: '1px solid rgba(56,130,255,0.3)', borderRadius: '11px', background: 'rgba(56,130,255,0.15)' }}
+              className="flex items-center justify-center w-11 h-11 shrink-0 overflow-hidden"
+              style={{ border: '1px solid rgba(56,130,255,0.35)', borderRadius: '11px', background: 'rgba(56,130,255,0.15)' }}
             >
               {logoImg ? (
                 <img
@@ -457,31 +457,31 @@ function LoginPageContent() {
                   }}
                 />
               ) : (
-                <Shield className="h-6 w-6" style={{ color: '#6aa0ff' }} />
+                <Shield className="h-6 w-6 text-sky-400" />
               )}
             </div>
             <div className="text-left">
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-tight animate-init animate-slide-up delay-200">
+              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight whitespace-nowrap animate-init animate-slide-up delay-200">
                 PTFS Logbook
               </h1>
-              <p className="text-cyan-100/75 text-xs animate-init animate-slide-up delay-300">
+              <p className="text-cyan-100/80 text-xs animate-init animate-slide-up delay-300">
                 Votre réseau aérien
               </p>
             </div>
           </div>
         </div>
 
-        {/* Sélecteur de mode compact */}
+        {/* Sélecteur de mode */}
         {step === 'form' && (
           <div className="login-modes space-y-1.5 animate-init animate-reveal-blur delay-400">
-            <div className="flex gap-1.5 p-1 bg-slate-900/60 rounded-xl backdrop-blur-md border border-white/10 shadow-lg">
+            <div className="flex gap-1.5 p-1 bg-slate-900/65 rounded-xl backdrop-blur-md border border-white/10 shadow-lg">
               <button
                 type="button"
                 onClick={() => { setMode('pilote'); setRedirectTo('/logbook'); }}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
                   mode === 'pilote'
                     ? 'bg-sky-500 text-white'
-                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                    : 'text-cyan-100/75 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <Plane className="h-4 w-4 shrink-0" />
@@ -493,7 +493,7 @@ function LoginPageContent() {
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
                   mode === 'atc'
                     ? 'bg-sky-500 text-white'
-                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                    : 'text-cyan-100/75 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <Radio className="h-4 w-4 shrink-0" />
@@ -505,7 +505,7 @@ function LoginPageContent() {
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg font-semibold transition-all duration-200 ${
                   mode === 'siavi'
                     ? 'bg-sky-500 text-white'
-                    : 'text-cyan-100/65 hover:text-cyan-50 hover:bg-white/10'
+                    : 'text-cyan-100/75 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <Flame className="h-4 w-4 shrink-0" />
@@ -516,16 +516,16 @@ function LoginPageContent() {
             <button
               type="button"
               onClick={() => { setMode('ground_crew'); setRedirectTo('/ground'); }}
-              className={`w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl font-semibold text-xs transition-all duration-200 border ${
+              className={`w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl font-semibold text-xs transition-all duration-200 border backdrop-blur-md ${
                 mode === 'ground_crew'
-                  ? 'bg-orange-500/25 border-orange-500/60 text-orange-200'
-                  : 'bg-orange-500/10 border-orange-500/20 text-orange-300/75 hover:bg-orange-500/15 hover:border-orange-500/40 hover:text-orange-200'
+                  ? 'bg-orange-500/30 border-orange-400/70 text-orange-100 shadow-md'
+                  : 'bg-slate-900/55 border-orange-500/30 text-orange-200/85 hover:bg-orange-500/20 hover:border-orange-400/50 hover:text-orange-100'
               }`}
             >
-              <Wrench className="h-3.5 w-3.5 shrink-0" />
+              <Wrench className="h-3.5 w-3.5 text-orange-400 shrink-0" />
               <span>Espace Ground Crew</span>
               {mode === 'ground_crew' && (
-                <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-orange-500/30 text-orange-200">
+                <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-orange-500/40 text-orange-100">
                   ACTIF
                 </span>
               )}
@@ -589,7 +589,7 @@ function LoginPageContent() {
                 <Sun className="shrink-0" style={{ width: '9px', height: '9px' }} />
                 CONNEXION SÉCURISÉE
               </span>
-              <span className="text-[11px] text-cyan-50/60">Un seul compte pour tous vos espaces</span>
+              <span className="text-[11px] text-cyan-50/65">Un seul compte pour tous vos espaces</span>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
@@ -597,15 +597,15 @@ function LoginPageContent() {
                 <label htmlFor="login-username" className="label text-slate-200 text-xs mb-1">Identifiant</label>
                 <div className="relative">
                   <User
-                    className="absolute top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ left: '10px', color: 'rgba(200,210,230,0.3)', width: '13px', height: '13px' }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
                   />
                   <input
                     id="login-username"
                     type="text"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="input bg-slate-950/60 pl-[30px] py-2 text-sm"
+                    className="input bg-slate-950/60 !pl-9 py-2 text-sm"
                     value={identifiant}
                     onChange={(e) => setIdentifiant(e.target.value)}
                     placeholder="Votre identifiant"
@@ -628,13 +628,13 @@ function LoginPageContent() {
                 </div>
                 <div className="relative">
                   <Lock
-                    className="absolute top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ left: '10px', color: 'rgba(200,210,230,0.3)', width: '13px', height: '13px' }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
                   />
                   <input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
-                    className="input bg-slate-950/60 pl-[30px] pr-10 py-2 text-sm"
+                    className="input bg-slate-950/60 !pl-9 !pr-10 py-2 text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
@@ -646,7 +646,7 @@ function LoginPageContent() {
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                     aria-pressed={showPassword}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                    className="absolute right-2.5 top-1/2 z-10 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -1051,50 +1051,50 @@ function LoginPageContent() {
           </div>
         )}
 
-        {/* Liens secondaires compacts */}
-        <div className="login-links flex flex-wrap items-center justify-center gap-1.5 animate-init animate-slide-up delay-800">
+        {/* Liens secondaires en grille équilibrée (3 + 3) */}
+        <div className="login-links grid grid-cols-3 gap-1.5 animate-init animate-slide-up delay-800">
           <a
             href="https://discord.gg/NfUaC9Kbss"
             target="_blank"
             rel="noopener noreferrer"
-            className="login-join-button inline-flex items-center gap-1.5 rounded-xl border border-purple-400/40 bg-purple-500/20 px-2.5 py-1.5 text-xs font-semibold text-purple-200 transition-colors hover:bg-purple-500/30"
+            className="login-join-button inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/40 bg-purple-500/20 px-2 py-1.5 text-xs font-semibold text-purple-200 transition-colors hover:bg-purple-500/30"
           >
-            <span>Nous rejoindre</span>
+            <span className="truncate">Nous rejoindre</span>
           </a>
           <Link
             href="/aeroschool"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition-all text-xs font-semibold"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 hover:bg-amber-500/25 transition-all text-xs font-semibold"
           >
             <GraduationCap className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-            <span>AeroSchool</span>
+            <span className="truncate">AeroSchool</span>
           </Link>
           <Link
             href="/calendrier"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-violet-300 hover:bg-violet-500/20 transition-all text-xs font-semibold"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-violet-200 hover:bg-violet-500/25 transition-all text-xs font-semibold"
           >
             <CalendarDays className="h-3.5 w-3.5 text-violet-400 shrink-0" />
-            <span>Calendrier</span>
+            <span className="truncate">Calendrier</span>
           </Link>
           <Link
             href="/carte-atc"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 transition-all text-xs font-semibold"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 hover:bg-emerald-500/25 transition-all text-xs font-semibold"
           >
             <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            <span>ODW</span>
+            <span className="truncate">ODW</span>
           </Link>
           <Link
             href="/download"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 hover:bg-sky-500/20 transition-all text-xs font-semibold"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-200 hover:bg-sky-500/25 transition-all text-xs font-semibold"
           >
             <Download className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-            <span>Téléchargements</span>
+            <span className="truncate">Téléchargements</span>
           </Link>
           <Link
             href="/code-de-conduite"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20 transition-all text-xs font-semibold"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 hover:bg-indigo-500/25 transition-all text-xs font-semibold"
           >
             <ScrollText className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-            <span>Code de conduite</span>
+            <span className="truncate">Code de conduite</span>
           </Link>
         </div>
       </div>
