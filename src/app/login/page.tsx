@@ -11,7 +11,7 @@ import { createClient } from '@/lib/supabase/client';
 import { identifiantToEmail } from '@/lib/constants';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import {
-  Plane, Radio, Shield, Flame, Download, GraduationCap, AlertTriangle, Mail,
+  Plane, Radio, Flame, Download, GraduationCap, AlertTriangle, Mail,
   Sun, Clock, User, Lock, Wrench, Fingerprint, ScrollText, CalendarDays, Eye, EyeOff,
 } from 'lucide-react';
 import { authenticateWithPasskey, registerPasskeyOnDevice } from '@/components/PasskeysSection';
@@ -36,17 +36,6 @@ function clearPendingVerificationCookie() {
 const REDIRECT_STORAGE_KEY = 'pending_login_redirect_to';
 function isSafeRedirectPath(p: string | null | undefined): p is string {
   return typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') && !p.includes('\\');
-}
-
-/** Fallback local si l'API /login-logo est indisponible */
-const LOGIN_LOGO_FALLBACKS = ['/mixou-bg.png', '/ptfs-logo.jpg', '/ptfs-map.png'];
-async function fetchLogoImage(): Promise<string> {
-  try {
-    const res = await fetchWithTimeout(`/api/login-logo?_t=${Date.now()}`, { cache: 'no-store' });
-    const data: { url?: string } = await res.json().catch(() => ({}));
-    if (data?.url) return data.url;
-  } catch { /* ignore */ }
-  return LOGIN_LOGO_FALLBACKS[Math.floor(Math.random() * LOGIN_LOGO_FALLBACKS.length)];
 }
 
 type LoginMode = 'pilote' | 'atc' | 'siavi' | 'ground_crew';
@@ -93,28 +82,9 @@ function LoginPageContent() {
   const [resetPassword, setResetPassword] = useState('');
   const [resetConfirm, setResetConfirm] = useState('');
   const resetSuccessRef = useRef(false);
-  const [logoImg, setLogoImg] = useState<string>('');
-  const [logoFade, setLogoFade] = useState(true);
   const [forceEmail, setForceEmail] = useState(false);
   const [hasPasskeys, setHasPasskeys] = useState(false);
   const [registeringPasskey, setRegisteringPasskey] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const rotate = async () => {
-      const url = await fetchLogoImage();
-      if (cancelled) return;
-      setLogoFade(false);
-      setTimeout(() => {
-        if (cancelled) return;
-        setLogoImg(url);
-        setLogoFade(true);
-      }, 350);
-    };
-    rotate();
-    const interval = setInterval(rotate, 30 * 60 * 1000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, []);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -435,40 +405,15 @@ function LoginPageContent() {
           </p>
         )}
 
-        {/* En-tête compact sur une ligne */}
+        {/* En-tête compact sans carré latéral */}
         <div className="login-heading flex flex-col items-center text-center">
           <span className="christmas-greeting text-[11px] mb-1">Joyeuses fêtes · PTFS France</span>
-          <div className="flex items-center justify-center gap-3">
-            <div
-              className="flex items-center justify-center w-11 h-11 shrink-0 overflow-hidden"
-              style={{ border: '1px solid rgba(56,130,255,0.35)', borderRadius: '11px', background: 'rgba(56,130,255,0.15)' }}
-            >
-              {logoImg ? (
-                <img
-                  key={logoImg}
-                  src={logoImg}
-                  alt=""
-                  aria-hidden="true"
-                  className="w-full h-full object-cover object-center"
-                  style={{
-                    borderRadius: '10px',
-                    opacity: logoFade ? 1 : 0,
-                    transition: 'opacity 0.35s ease',
-                  }}
-                />
-              ) : (
-                <Shield className="h-6 w-6 text-sky-400" />
-              )}
-            </div>
-            <div className="text-left">
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight whitespace-nowrap animate-init animate-slide-up delay-200">
-                PTFS Logbook
-              </h1>
-              <p className="text-cyan-100/80 text-xs animate-init animate-slide-up delay-300">
-                Votre réseau aérien
-              </p>
-            </div>
-          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight whitespace-nowrap animate-init animate-slide-up delay-200">
+            PTFS Logbook
+          </h1>
+          <p className="text-cyan-100/80 text-xs mt-0.5 animate-init animate-slide-up delay-300">
+            Votre réseau aérien
+          </p>
         </div>
 
         {/* Sélecteur de mode */}
