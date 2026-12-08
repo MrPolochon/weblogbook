@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { InstructionProgram } from '@/lib/instruction-programs';
-import { Check, ClipboardList, FileCheck2, PlaneTakeoff, Radio, BookOpen } from 'lucide-react';
+import {
+  Check, ClipboardList, FileCheck2, PlaneTakeoff, Radio, BookOpen, PlusCircle, UserCheck,
+} from 'lucide-react';
 import type { ExamRequestMine, TypeAvion, AvionTemp, ActiveInstructionSession } from '../types';
 import { StatusBadge } from '@/components/StatusBadge';
 import type { StatusBadgeConfig } from '@/components/StatusBadge';
@@ -27,6 +29,8 @@ const PILOT_TRAINING_STATUT_MAP: Record<string, StatusBadgeConfig> = {
   accepte: { label: 'Accepté — prêt à démarrer', className: 'bg-sky-500/15 text-sky-300 border border-sky-500/25' },
   en_cours: { label: 'Session en cours', className: 'bg-violet-500/15 text-violet-300 border border-violet-500/25' },
 };
+
+type RequestKind = 'exam' | 'pilot' | 'atc';
 
 interface MonEspaceTabProps {
   examLicenceOptions: string[];
@@ -74,6 +78,7 @@ export default function MonEspaceTab({
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [loading, setLoading] = useState(false);
+  const [requestKind, setRequestKind] = useState<RequestKind>('exam');
   const lockedSessionRef = useRef<HTMLLIElement | null>(null);
   const isLocked = sessionLock?.kind === 'pilot_training';
 
@@ -82,14 +87,24 @@ export default function MonEspaceTab({
       lockedSessionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [isLocked, sessionLock?.id]);
+
+  // Synchronise les ancres du bandeau (#training-pilote, #training-atc, #demande-examen)
+  useEffect(() => {
+    const syncHash = () => {
+      const h = window.location.hash;
+      if (h === '#training-pilote') setRequestKind('pilot');
+      else if (h === '#training-atc') setRequestKind('atc');
+      else if (h === '#demande-examen') setRequestKind('exam');
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
   const [examLicence, setExamLicence] = useState(myFormationLicence || examLicenceOptions[0] || 'CAL-ATC');
   const [examMessage, setExamMessage] = useState('');
-  const [pilotTrainingLicence, setPilotTrainingLicence] = useState(
-    pilotTrainingLicenceOptions[0] || 'COM 1',
-  );
-  const [atcTrainingLicence, setAtcTrainingLicence] = useState(
-    atcTrainingLicenceOptions[0] || 'LATC',
-  );
+  const [pilotTrainingLicence, setPilotTrainingLicence] = useState(pilotTrainingLicenceOptions[0] || 'COM 1');
+  const [atcTrainingLicence, setAtcTrainingLicence] = useState(atcTrainingLicenceOptions[0] || 'LATC');
   const [pilotTrainingMessage, setPilotTrainingMessage] = useState('');
   const [atcTrainingMessage, setAtcTrainingMessage] = useState('');
 
@@ -116,17 +131,17 @@ export default function MonEspaceTab({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erreur demande examen');
       setExamMessage('');
-      toast.success('Demande d\'examen envoyée.');
+      toast.success("Demande d'examen envoyée.");
     });
   }
 
   async function cancelMyExamRequest(id: string) {
-    if (!confirm('Annuler cette demande d\'examen ?')) return;
+    if (!confirm("Annuler cette demande d'examen ?")) return;
     await run(async () => {
       const res = await fetch(`/api/instruction/exam-requests/${id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erreur annulation');
-      toast.success('Demande d\'examen annulée.');
+      toast.success("Demande d'examen annulée.");
     });
   }
 
@@ -144,7 +159,7 @@ export default function MonEspaceTab({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erreur demande training');
       setPilotTrainingMessage('');
-      toast.success('Demande envoyée. Un FI est assigné en priorité (FE si les FI sont très chargés) — convenez de la date en message privé.');
+      toast.success('Demande envoyée. Convenez de la date en message privé avec votre instructeur.');
     });
   }
 
@@ -179,7 +194,7 @@ export default function MonEspaceTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erreur démarrage session');
-      toast.success('Session démarrée — l\'avion fictif est visible pour l\'élève.');
+      toast.success("Session démarrée — l'avion fictif est visible pour l'élève.");
     });
   }
 
@@ -238,368 +253,417 @@ export default function MonEspaceTab({
     });
   }
 
+  const hasInstructorTasks =
+    (isPilotTrainingInstructor && pilotTrainingsAssigned.length > 0) ||
+    (!isLocked && isAtcTrainingInstructor && atcTrainingsAssigned.length > 0);
+
   return (
-    <>
-      {!isLocked && (
-        <section aria-label="Déroulement d’une demande" className="rounded-xl border border-slate-700/50 bg-slate-900/50 p-4 text-sm leading-relaxed text-slate-400">
-          <h2 className="font-semibold text-slate-200">Votre parcours en trois étapes</h2>
-          <ol className="mt-3 grid gap-3 sm:grid-cols-3">
-            <li><strong className="text-sky-300">01 · Choisir</strong><br />Sélectionnez votre licence et envoyez une demande.</li>
-            <li><strong className="text-sky-300">02 · Organiser</strong><br />Convenez d’un créneau avec la personne assignée.</li>
-            <li><strong className="text-sky-300">03 · Pratiquer</strong><br />Retrouvez les réponses et le suivi sur cette page.</li>
-          </ol>
-        </section>
-      )}
-      {!isLocked && (
-      <form id="demande-examen" onSubmit={createExamRequest} className="card scroll-mt-24 space-y-4 border-l-4 border-l-amber-500/60">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-amber-500/10"><ClipboardList className="h-5 w-5 text-amber-400" /></div>
-          <h2 className="text-lg font-semibold text-slate-100">Demander un examen</h2>
-        </div>
-        <p className="text-sm text-slate-500">
-          Aucun training préalable n&apos;est requis. Si un instructeur vous a déjà formé sur la licence choisie,
-          il ne pourra pas être votre examinateur.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <select aria-label="Licence à évaluer" className="input" value={examLicence} onChange={(e) => setExamLicence(e.target.value)} required>
-            {examLicenceOptions.map((licence) => (
-              <option key={licence} value={licence}>{formatLicenceOptionLabel(licence)}</option>
-            ))}
-          </select>
-          <input
-            className="input md:col-span-2"
-            aria-label="Message pour l’examinateur (facultatif)" value={examMessage}
-            onChange={(e) => setExamMessage(e.target.value)}
-            placeholder="Message (optionnel)"
-          />
-        </div>
-        <button className="btn-primary" type="submit" disabled={loading}>Envoyer la demande</button>
-      </form>
-      )}
-
-      {!isLocked && myFormationActive && myProgram && (
-        <div className="card space-y-4 border-l-4 border-l-emerald-500/60">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-emerald-500/10"><BookOpen className="h-5 w-5 text-emerald-400" /></div>
-            <div className="flex-1">
-              <h2 className="text-lg font-semibold text-slate-100">Ma progression — {myProgram.label}</h2>
-              <p className="text-sm text-slate-400">Instructeur référent : <span className="text-slate-200">{myInstructorIdentifiant || '—'}</span></p>
+    <div className="space-y-5">
+      {/* 1. PRIORITAIRE : Sessions à assurer (côté instructeur) */}
+      {hasInstructorTasks && (
+        <section
+          className={`rounded-2xl border p-5 space-y-4 ${
+            isLocked
+              ? 'border-violet-500/50 bg-violet-500/10 ring-2 ring-violet-500/20'
+              : 'border-emerald-500/30 bg-slate-900/70'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-emerald-500/15">
+              <UserCheck className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="text-right">
-              <p className="text-2xl font-bold text-emerald-400">{myProgressPercent}%</p>
-              <p className="text-xs text-slate-500">{myProgram.modules.filter(module => myCompletedSet.has(module.code)).length}/{myProgram.modules.length} modules validés</p>
+            <div>
+              <h2 className="text-base font-semibold text-slate-100">
+                {isLocked ? 'Session de training à clôturer' : 'Sessions de training à assurer'}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {isLocked
+                  ? "Clôturez cette session avec « Session terminée » pour retrouver l'accès aux autres sections."
+                  : 'Demandes qui vous sont assignées en tant qu’instructeur.'}
+              </p>
             </div>
           </div>
-          <div role="progressbar" aria-label="Modules validés" aria-valuemin={0} aria-valuemax={100} aria-valuenow={myProgressPercent} className="h-2 rounded-full bg-slate-800 overflow-hidden">
-            <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-700" style={{ width: `${myProgressPercent}%` }} />
-          </div>
-          <div className="space-y-2">
-            {myProgram.modules.map((m, i) => (
-              <div key={m.code} className="flex items-center gap-3 p-3 rounded-xl border border-slate-700/40 bg-slate-800/20 transition-colors hover:bg-slate-800/40">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${myCompletedSet.has(m.code) ? 'bg-emerald-500/20' : 'bg-slate-700/40'}`}>
-                  {myCompletedSet.has(m.code)
-                    ? <Check className="h-4 w-4 text-emerald-400" />
-                    : <span className="text-xs font-mono text-slate-500">{i + 1}</span>}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-medium ${myCompletedSet.has(m.code) ? 'text-emerald-200' : 'text-slate-200'}`}>{m.code} — {m.title}</p>
-                  <p className="text-xs leading-relaxed text-slate-400">{m.description}</p>
-                </div>
-                <span className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 ${myCompletedSet.has(m.code) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/60 text-slate-400'}`}>
-                  {myCompletedSet.has(m.code) ? 'Validé' : 'À faire'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {!isLocked && (
-      <div className="card space-y-4 border-l-4 border-l-sky-500/60">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-sky-500/10"><FileCheck2 className="h-5 w-5 text-sky-400" /></div>
-          <h2 className="text-lg font-semibold text-slate-100">Mes demandes d&apos;examen</h2>
-          {examRequestsMine.length > 0 && (
-            <span className="ml-auto text-xs px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300 font-medium">{examRequestsMine.length}</span>
-          )}
-        </div>
-        {examRequestsMine.length === 0 ? (
-          <div className="text-center py-8">
-            <ClipboardList className="h-8 w-8 text-slate-700 mx-auto mb-2" />
-            <p className="text-slate-500 text-sm">Aucune demande d&apos;examen.</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {examRequestsMine.map((r) => {
-              const instructeur = Array.isArray(r.instructeur) ? r.instructeur[0] : r.instructeur;
-              const effectiveStatut = r.statut === 'termine'
-                ? `termine_${r.resultat || 'unknown'}`
-                : r.statut;
-              return (
-                <div key={r.id} className="rounded-xl border border-slate-700/50 bg-slate-800/20 hover:border-slate-700/70 transition-colors p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-slate-100 font-semibold">{r.licence_code}</p>
-                    <StatusBadge status={effectiveStatut} map={EXAM_MINE_STATUT_MAP} />
-                  </div>
-                  <p className="text-xs text-slate-500">Examinateur : <span className="text-slate-400">{instructeur?.identifiant || 'Assignation en cours…'}</span></p>
-                  {r.statut === 'en_cours' && (
-                    <p className="text-sm text-violet-300 bg-violet-500/5 border border-violet-500/15 rounded-lg px-3 py-2">
-                      Votre session d&apos;examen est en cours. Effectuez votre vol normalement.
-                    </p>
-                  )}
-                  {r.message && <p className="text-xs text-slate-400 border-l-2 border-slate-700 pl-2">Demande : {r.message}</p>}
-                  {r.response_note && <p className="text-xs text-sky-300 border-l-2 border-sky-500/40 pl-2">Réponse : {r.response_note}</p>}
-                  {(r.statut === 'assigne' || r.statut === 'accepte') && (
-                    <button type="button" onClick={() => cancelMyExamRequest(r.id)} disabled={loading}
-                      className="mt-1 px-3 py-1.5 rounded-lg text-xs font-medium text-red-400 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50">
-                      Annuler la demande
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      )}
-
-      <div id="training-pilote" className={`card scroll-mt-24 space-y-4 border-l-4 ${isLocked ? 'border-l-violet-500 ring-2 ring-violet-500/30' : 'border-l-teal-500/60'}`}>
-        {isLocked && (
-          <p className="text-sm text-violet-300 bg-violet-500/10 border border-violet-500/25 rounded-lg px-3 py-2">
-            Session de training en cours — clôturez-la avec « Session terminée » pour retrouver l&apos;accès aux autres sections.
-          </p>
-        )}
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-teal-500/10"><PlaneTakeoff className="h-5 w-5 text-teal-400" /></div>
-          <h2 className="text-lg font-semibold text-slate-100">Entraînement pilote</h2>
-        </div>
-        <p className="text-sm text-slate-500">
-          Choisissez la licence visée. Un <strong className="text-slate-400">FI</strong> est assigné en priorité ;
-          un <strong className="text-slate-400">FE</strong> n&apos;intervient que si les FI sont très chargés.
-          L&apos;instructeur qui clôture cette session ne pourra pas être votre examinateur pour cette même licence.
-        </p>
-        {!isLocked && (
-        <form onSubmit={requestPilotTraining} className="space-y-2">
-          <select
-            className="input w-full"
-            aria-label="Licence du training pilote" value={pilotTrainingLicence}
-            onChange={(e) => setPilotTrainingLicence(e.target.value)}
-            required
-          >
-            {pilotTrainingLicenceOptions.map((code) => (
-              <option key={code} value={code}>{formatLicenceOptionLabel(code)}</option>
-            ))}
-          </select>
-          <input
-            className="input w-full"
-            aria-label="Message pour le training pilote (facultatif)" value={pilotTrainingMessage}
-            onChange={(e) => setPilotTrainingMessage(e.target.value)}
-            placeholder="Message (optionnel) pour l'instructeur"
-          />
-          <button className="btn-primary" type="submit" disabled={loading}>
-            Demander une session de training
-          </button>
-        </form>
-        )}
-        {!isLocked && pilotTrainingsMine.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-slate-400 mb-2">Mes demandes en cours (vol)</p>
-            <ul className="space-y-2">
-              {pilotTrainingsMine.map((t) => (
-                <li key={String(t.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/50 bg-slate-800/20 px-4 py-3 text-sm">
-                  <span className="text-slate-300">
-                    <span className="text-teal-300 font-medium">{t.licence_code || '—'}</span>
-                    {' · '}Assigné à <span className="text-slate-100 font-medium">{t.assignee_identifiant || '—'}</span>
-                    {t.statut ? (
-                      <span className="ml-2 inline-block">
-                        <StatusBadge status={String(t.statut)} map={PILOT_TRAINING_STATUT_MAP} />
-                      </span>
-                    ) : null}
-                    {t.statut === 'en_cours' && (
-                      <span className="block text-xs text-violet-300 mt-1">
-                        Session en cours — l&apos;avion fictif est disponible dans votre inventaire.
-                      </span>
-                    )}
-                    {t.message ? <span className="block text-xs text-slate-500 mt-1">{t.message}</span> : null}
-                  </span>
-                  {(t.statut === 'assigne' || t.statut === 'accepte' || !t.statut) && (
-                    <button
-                      type="button"
-                      className="text-xs text-red-400 border border-red-500/30 hover:bg-red-500/10 rounded-lg px-3 py-1.5 transition-colors"
-                      onClick={() => annulePilotTraining(String(t.id))}
-                      disabled={loading}
-                    >
-                      Annuler
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {isPilotTrainingInstructor && pilotTrainingsAssigned.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-emerald-300/80 mb-2">
-              {isLocked ? 'Session de training à clôturer' : 'Training vol à assurer (côté instructeur)'}
-            </p>
-            <ul className="space-y-2">
+          {isPilotTrainingInstructor && pilotTrainingsAssigned.length > 0 && (
+            <ul className="space-y-2.5">
               {pilotTrainingsAssigned
                 .filter((t) => !isLocked || String(t.id) === sessionLock?.id)
                 .map((t) => {
-                const statut = String(t.statut || 'assigne');
-                const requesterName = t.requester_identifiant || '—';
-                const isFocused = isLocked && String(t.id) === sessionLock?.id;
-                return (
-                <li
-                  key={String(t.id)}
-                  ref={isFocused ? lockedSessionRef : undefined}
-                  id={isFocused ? `instruction-session-${sessionLock?.id}` : undefined}
-                  className={`rounded-xl border px-4 py-3 text-sm space-y-2 ${
-                    isFocused
-                      ? 'border-violet-500/50 bg-violet-500/10 ring-2 ring-violet-500/25'
-                      : 'border-emerald-500/25 bg-emerald-500/5'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-300">
-                      <span className="text-teal-300 font-medium">{t.licence_code || '—'}</span>
-                      {' · '}Avec <span className="text-slate-100 font-medium">{requesterName}</span>
-                      <span className="ml-2 inline-block">
-                        <StatusBadge status={statut} map={PILOT_TRAINING_STATUT_MAP} />
-                      </span>
-                      {t.message ? (
-                        <DemandeRaisonButton
-                          message={String(t.message)}
-                          auteur={String(requesterName)}
-                          className="mt-1"
-                        />
-                      ) : null}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {statut === 'assigne' && (
-                        <button type="button" className="btn-primary text-xs py-1" onClick={() => acceptPilotTraining(String(t.id))} disabled={loading}>
-                          Accepter
-                        </button>
-                      )}
-                      {statut === 'accepte' && (
-                        <button type="button" className="px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium" onClick={() => startPilotTraining(String(t.id))} disabled={loading}>
-                          Démarrer la session
-                        </button>
-                      )}
-                      {statut === 'en_cours' && (
-                        <button type="button" className="btn-primary text-xs py-1" onClick={() => terminePilotTraining(String(t.id))} disabled={loading}>
-                          Session terminée
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {['assigne', 'accepte', 'en_cours'].includes(statut) && (
-                    <FictiveAircraftPanel
-                      sessionKind="pilot_training"
-                      sessionId={String(t.id)}
-                      sessionLabel={`${t.licence_code || '—'} — ${requesterName}`}
-                      sessionStatut={statut}
-                      typesAvion={typesAvion}
-                      avions={avionsTemp.filter(
-                        (a) => a.instruction_session_kind === 'pilot_training' && a.instruction_session_id === String(t.id),
-                      )}
-                      disabled={loading}
-                    />
-                  )}
-                </li>
-              );})}
-            </ul>
-          </div>
-        )}
-      </div>
+                  const statut = String(t.statut || 'assigne');
+                  const requesterName = t.requester_identifiant || '—';
+                  const isFocused = isLocked && String(t.id) === sessionLock?.id;
+                  return (
+                    <li
+                      key={String(t.id)}
+                      ref={isFocused ? lockedSessionRef : undefined}
+                      id={isFocused ? `instruction-session-${sessionLock?.id}` : undefined}
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        isFocused
+                          ? 'border-violet-500/50 bg-violet-500/10'
+                          : 'border-slate-800 bg-slate-950/50'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-teal-500/15 px-2 py-0.5 text-xs font-semibold text-teal-300">
+                              Vol · {t.licence_code || '—'}
+                            </span>
+                            <span className="text-sm font-semibold text-slate-100">{requesterName}</span>
+                            <StatusBadge status={statut} map={PILOT_TRAINING_STATUT_MAP} />
+                          </div>
+                          {t.message ? (
+                            <DemandeRaisonButton message={String(t.message)} auteur={String(requesterName)} />
+                          ) : null}
+                        </div>
 
-      {!isLocked && (
-      <div id="training-atc" className="card scroll-mt-24 space-y-4 border-l-4 border-l-indigo-500/60">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-indigo-500/10"><Radio className="h-5 w-5 text-indigo-400" /></div>
-          <h2 className="text-lg font-semibold text-slate-100">Entraînement ATC</h2>
-        </div>
-        <p className="text-sm text-slate-500">
-          Choisissez la licence ATC/AFIS visée. L&apos;instructeur qui clôture la session ne pourra pas être
-          examinateur pour cette même licence.
-        </p>
-        <form onSubmit={requestAtcTraining} className="space-y-2">
-          <select
-            className="input w-full"
-            aria-label="Licence du training ATC" value={atcTrainingLicence}
-            onChange={(e) => setAtcTrainingLicence(e.target.value)}
-            required
-          >
-            {atcTrainingLicenceOptions.map((code) => (
-              <option key={code} value={code}>{formatLicenceOptionLabel(code)}</option>
-            ))}
-          </select>
-          <input
-            className="input w-full"
-            aria-label="Message pour le training ATC (facultatif)" value={atcTrainingMessage}
-            onChange={(e) => setAtcTrainingMessage(e.target.value)}
-            placeholder="Message (optionnel) pour l'instructeur"
-          />
-          <button className="btn-primary" type="submit" disabled={loading}>
-            Demander une session de training
-          </button>
-        </form>
-        {atcTrainingsMine.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-slate-400 mb-2">Mes demandes en cours</p>
-            <ul className="space-y-2">
-              {atcTrainingsMine.map((t) => (
-                <li key={String(t.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/50 bg-slate-800/20 px-4 py-3 text-sm">
-                  <span className="text-slate-300">
-                    <span className="text-indigo-300 font-medium">{t.licence_code || '—'}</span>
-                    {' · '}Assigné à <span className="text-slate-100 font-medium">{t.assignee_identifiant || '—'}</span>
-                    {t.message ? <span className="block text-xs text-slate-500 mt-1">{t.message}</span> : null}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-xs text-red-400 border border-red-500/30 hover:bg-red-500/10 rounded-lg px-3 py-1.5 transition-colors"
-                    onClick={() => annuleAtcTraining(String(t.id))}
-                    disabled={loading}
-                  >
-                    Annuler
-                  </button>
-                </li>
-              ))}
+                        <div className="flex flex-wrap gap-2">
+                          {statut === 'assigne' && (
+                            <button type="button" className="btn-primary text-xs py-1.5" onClick={() => acceptPilotTraining(String(t.id))} disabled={loading}>
+                              Accepter
+                            </button>
+                          )}
+                          {statut === 'accepte' && (
+                            <button type="button" className="rounded-xl bg-violet-600 hover:bg-violet-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors" onClick={() => startPilotTraining(String(t.id))} disabled={loading}>
+                              Démarrer la session
+                            </button>
+                          )}
+                          {statut === 'en_cours' && (
+                            <button type="button" className="btn-primary text-xs py-1.5" onClick={() => terminePilotTraining(String(t.id))} disabled={loading}>
+                              Session terminée
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {['assigne', 'accepte', 'en_cours'].includes(statut) && (
+                        <FictiveAircraftPanel
+                          sessionKind="pilot_training"
+                          sessionId={String(t.id)}
+                          sessionLabel={`${t.licence_code || '—'} — ${requesterName}`}
+                          sessionStatut={statut}
+                          typesAvion={typesAvion}
+                          avions={avionsTemp.filter(
+                            (a) => a.instruction_session_kind === 'pilot_training' && a.instruction_session_id === String(t.id),
+                          )}
+                          disabled={loading}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
             </ul>
-          </div>
-        )}
-        {isAtcTrainingInstructor && atcTrainingsAssigned.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-amber-300/80 mb-2">Training à assurer (côté instructeur)</p>
+          )}
+
+          {!isLocked && isAtcTrainingInstructor && atcTrainingsAssigned.length > 0 && (
             <ul className="space-y-2">
               {atcTrainingsAssigned.map((t) => (
-                <li key={String(t.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
-                  <span className="text-slate-300">
-                    <span className="text-indigo-300 font-medium">{t.licence_code || '—'}</span>
-                    {' · '}Avec <span className="text-slate-100 font-medium">{t.requester_identifiant || '—'}</span>
+                <li key={String(t.id)} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-300">
+                        ATC · {t.licence_code || '—'}
+                      </span>
+                      <span className="text-sm font-semibold text-slate-100">{t.requester_identifiant || '—'}</span>
+                    </div>
                     {t.message ? (
-                      <DemandeRaisonButton
-                        message={String(t.message)}
-                        auteur={String(t.requester_identifiant || '—')}
-                        className="mt-1"
-                      />
+                      <DemandeRaisonButton message={String(t.message)} auteur={String(t.requester_identifiant || '—')} />
                     ) : null}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-primary text-xs py-1"
-                    onClick={() => termineAtcTraining(String(t.id))}
-                    disabled={loading}
-                  >
+                  </div>
+                  <button type="button" className="btn-primary text-xs py-1.5" onClick={() => termineAtcTraining(String(t.id))} disabled={loading}>
                     Session terminée
                   </button>
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-      </div>
+          )}
+        </section>
       )}
-    </>
+
+      {/* 2. NOUVELLE DEMANDE (Bloc unifié à 3 onglets) */}
+      {!isLocked && (
+        <section
+          id={requestKind === 'exam' ? 'demande-examen' : requestKind === 'pilot' ? 'training-pilote' : 'training-atc'}
+          className="rounded-2xl border border-slate-800/80 bg-slate-900/70 p-5 space-y-4 scroll-mt-24"
+        >
+          {/* Ancres invisibles pour que les 3 liens du bandeau fonctionnent toujours */}
+          <span id="demande-examen" className="sr-only" />
+          <span id="training-pilote" className="sr-only" />
+          <span id="training-atc" className="sr-only" />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-sky-500/15">
+                <PlusCircle className="h-4 w-4 text-sky-400" />
+              </div>
+              <h2 className="text-base font-semibold text-slate-100">Faire une demande</h2>
+            </div>
+
+            <div className="flex flex-wrap gap-1 rounded-xl bg-slate-950/70 p-1 border border-slate-800">
+              {([
+                { id: 'exam' as RequestKind, label: 'Examen', icon: ClipboardList, activeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+                { id: 'pilot' as RequestKind, label: 'Training pilote', icon: PlaneTakeoff, activeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
+                { id: 'atc' as RequestKind, label: 'Training ATC', icon: Radio, activeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+              ]).map(({ id, label, icon: Icon, activeClass }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRequestKind(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    requestKind === id ? activeClass : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {requestKind === 'exam' && (
+            <form onSubmit={createExamRequest} className="space-y-3">
+              <p className="text-xs text-slate-400">
+                Aucun training préalable n&apos;est requis. Un instructeur qui vous a déjà formé sur cette licence ne pourra pas être votre examinateur.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <select aria-label="Licence à évaluer" className="input" value={examLicence} onChange={(e) => setExamLicence(e.target.value)} required>
+                  {examLicenceOptions.map((licence) => (
+                    <option key={licence} value={licence}>{formatLicenceOptionLabel(licence)}</option>
+                  ))}
+                </select>
+                <input
+                  className="input md:col-span-2"
+                  aria-label="Message pour l’examinateur (facultatif)"
+                  value={examMessage}
+                  onChange={(e) => setExamMessage(e.target.value)}
+                  placeholder="Message pour l'examinateur (optionnel)…"
+                />
+              </div>
+              <button className="btn-primary text-xs py-2" type="submit" disabled={loading}>
+                Envoyer la demande d&apos;examen
+              </button>
+            </form>
+          )}
+
+          {requestKind === 'pilot' && (
+            <form onSubmit={requestPilotTraining} className="space-y-3">
+              <p className="text-xs text-slate-400">
+                Un <strong className="text-slate-200">FI</strong> est assigné en priorité (ou un <strong className="text-slate-200">FE</strong> si les FI sont très chargés).
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <select className="input" aria-label="Licence du training pilote" value={pilotTrainingLicence} onChange={(e) => setPilotTrainingLicence(e.target.value)} required>
+                  {pilotTrainingLicenceOptions.map((code) => (
+                    <option key={code} value={code}>{formatLicenceOptionLabel(code)}</option>
+                  ))}
+                </select>
+                <input
+                  className="input md:col-span-2"
+                  aria-label="Message pour le training pilote (facultatif)"
+                  value={pilotTrainingMessage}
+                  onChange={(e) => setPilotTrainingMessage(e.target.value)}
+                  placeholder="Disponibilités ou message pour l'instructeur (optionnel)…"
+                />
+              </div>
+              <button className="btn-primary text-xs py-2" type="submit" disabled={loading}>
+                Demander un training pilote
+              </button>
+            </form>
+          )}
+
+          {requestKind === 'atc' && (
+            <form onSubmit={requestAtcTraining} className="space-y-3">
+              <p className="text-xs text-slate-400">
+                Choisissez la licence ATC/AFIS visée. Un instructeur ATC FI vous sera assigné.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <select className="input" aria-label="Licence du training ATC" value={atcTrainingLicence} onChange={(e) => setAtcTrainingLicence(e.target.value)} required>
+                  {atcTrainingLicenceOptions.map((code) => (
+                    <option key={code} value={code}>{formatLicenceOptionLabel(code)}</option>
+                  ))}
+                </select>
+                <input
+                  className="input md:col-span-2"
+                  aria-label="Message pour le training ATC (facultatif)"
+                  value={atcTrainingMessage}
+                  onChange={(e) => setAtcTrainingMessage(e.target.value)}
+                  placeholder="Disponibilités ou message pour l'instructeur (optionnel)…"
+                />
+              </div>
+              <button className="btn-primary text-xs py-2" type="submit" disabled={loading}>
+                Demander un training ATC
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* 3. MES DEMANDES EN COURS (Examens + Trainings Pilote + Trainings ATC) */}
+      {!isLocked && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Mes examens */}
+          <section className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-sky-500/15">
+                  <FileCheck2 className="h-4 w-4 text-sky-400" />
+                </div>
+                <h2 className="text-base font-semibold text-slate-100">Mes examens</h2>
+              </div>
+              <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+                {examRequestsMine.length}
+              </span>
+            </div>
+
+            {examRequestsMine.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">Aucune demande d&apos;examen.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {examRequestsMine.map((r) => {
+                  const instructeur = Array.isArray(r.instructeur) ? r.instructeur[0] : r.instructeur;
+                  const effectiveStatut = r.statut === 'termine' ? `termine_${r.resultat || 'unknown'}` : r.statut;
+                  return (
+                    <div key={r.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-100">{r.licence_code}</p>
+                        <StatusBadge status={effectiveStatut} map={EXAM_MINE_STATUT_MAP} />
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        Examinateur : <span className="text-slate-200">{instructeur?.identifiant || 'Assignation en cours…'}</span>
+                      </p>
+                      {r.statut === 'en_cours' && (
+                        <p className="text-xs text-violet-300 bg-violet-500/10 border border-violet-500/20 rounded-lg px-2.5 py-1.5">
+                          Session en cours — effectuez votre vol normalement.
+                        </p>
+                      )}
+                      {r.message && <p className="text-xs text-slate-400 border-l-2 border-slate-700 pl-2">{r.message}</p>}
+                      {r.response_note && <p className="text-xs text-sky-300 border-l-2 border-sky-500/40 pl-2">Réponse : {r.response_note}</p>}
+                      {(r.statut === 'assigne' || r.statut === 'accepte') && (
+                        <button
+                          type="button"
+                          onClick={() => cancelMyExamRequest(r.id)}
+                          disabled={loading}
+                          className="text-xs text-red-400 hover:text-red-300 underline underline-offset-2 disabled:opacity-50"
+                        >
+                          Annuler la demande
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Mes trainings (Pilote + ATC) */}
+          <section className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-teal-500/15">
+                  <PlaneTakeoff className="h-4 w-4 text-teal-400" />
+                </div>
+                <h2 className="text-base font-semibold text-slate-100">Mes trainings</h2>
+              </div>
+              <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+                {pilotTrainingsMine.length + atcTrainingsMine.length}
+              </span>
+            </div>
+
+            {pilotTrainingsMine.length === 0 && atcTrainingsMine.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">Aucun training en cours.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {pilotTrainingsMine.map((t) => (
+                  <div key={String(t.id)} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-300">VOL</span>
+                        <span className="text-sm font-semibold text-slate-100">{t.licence_code || '—'}</span>
+                      </div>
+                      {t.statut ? <StatusBadge status={String(t.statut)} map={PILOT_TRAINING_STATUT_MAP} /> : null}
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Instructeur : <span className="text-slate-200">{t.assignee_identifiant || '—'}</span>
+                    </p>
+                    {t.statut === 'en_cours' && (
+                      <p className="text-xs text-violet-300">L&apos;avion fictif est disponible dans votre inventaire.</p>
+                    )}
+                    {t.message && <p className="text-xs text-slate-500">{t.message}</p>}
+                    {(t.statut === 'assigne' || t.statut === 'accepte' || !t.statut) && (
+                      <button type="button" onClick={() => annulePilotTraining(String(t.id))} disabled={loading} className="text-xs text-red-400 hover:text-red-300 underline underline-offset-2">
+                        Annuler
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {atcTrainingsMine.map((t) => (
+                  <div key={String(t.id)} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">ATC</span>
+                        <span className="text-sm font-semibold text-slate-100">{t.licence_code || '—'}</span>
+                      </div>
+                      <button type="button" onClick={() => annuleAtcTraining(String(t.id))} disabled={loading} className="text-xs text-red-400 hover:text-red-300 underline underline-offset-2">
+                        Annuler
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Instructeur : <span className="text-slate-200">{t.assignee_identifiant || '—'}</span>
+                    </p>
+                    {t.message && <p className="text-xs text-slate-500">{t.message}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* 4. MA PROGRESSION (si formation active) */}
+      {!isLocked && myFormationActive && myProgram && (
+        <section className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-emerald-500/15">
+                <BookOpen className="h-4 w-4 text-emerald-400" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">Ma progression — {myProgram.label}</h2>
+                <p className="text-xs text-slate-400">
+                  Référent : <span className="text-slate-200">{myInstructorIdentifiant || '—'}</span>
+                </p>
+              </div>
+            </div>
+            <div className="text-right">
+              <span className="text-xl font-bold text-emerald-400">{myProgressPercent}%</span>
+              <p className="text-[11px] text-slate-500">
+                {myProgram.modules.filter((m) => myCompletedSet.has(m.code)).length}/{myProgram.modules.length} modules
+              </p>
+            </div>
+          </div>
+
+          <div role="progressbar" aria-label="Modules validés" aria-valuemin={0} aria-valuemax={100} aria-valuenow={myProgressPercent} className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500" style={{ width: `${myProgressPercent}%` }} />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {myProgram.modules.map((m, i) => {
+              const done = myCompletedSet.has(m.code);
+              return (
+                <div key={m.code} className={`flex items-start gap-3 p-3 rounded-xl border ${done ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-slate-800 bg-slate-950/40'}`}>
+                  <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${done ? 'bg-emerald-500/20' : 'bg-slate-800'}`}>
+                    {done ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <span className="text-[11px] font-mono text-slate-500">{i + 1}</span>}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs font-semibold ${done ? 'text-emerald-200' : 'text-slate-200'}`}>{m.code} — {m.title}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{m.description}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
