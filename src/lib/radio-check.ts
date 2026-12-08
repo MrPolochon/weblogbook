@@ -12,7 +12,19 @@ export function recordRadioReturn(track: MediaStreamTrack, context: AudioContext
   transmit: (enabled: boolean) => void, returning: () => void): Promise<{ blob: Blob; peak: number }> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
+    void context.resume().catch(() => {});
     const stream = new MediaStream([track]);
+    // Chromium does not decode remote WebRTC audio tracks for WebAudio/MediaRecorder
+    // unless the stream is attached to a (muted) HTMLAudioElement.
+    let chromiumSink: HTMLAudioElement | undefined;
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      chromiumSink = document.createElement('audio');
+      chromiumSink.muted = true;
+      chromiumSink.autoplay = true;
+      chromiumSink.setAttribute('playsinline', '');
+      chromiumSink.srcObject = stream;
+      void chromiumSink.play().catch(() => {});
+    }
     const recorder = new MediaRecorder(stream);
     const source = context.createMediaStreamSource(stream);
     const analyser = context.createAnalyser();
@@ -37,6 +49,10 @@ export function recordRadioReturn(track: MediaStreamTrack, context: AudioContext
       signal.removeEventListener('abort', abort);
       track.removeEventListener('ended', ended);
       source.disconnect(); analyser.disconnect();
+      if (chromiumSink) {
+        chromiumSink.pause();
+        chromiumSink.srcObject = null;
+      }
       recorder.ondataavailable = null; recorder.onstop = null; recorder.onerror = null;
       if (recorder.state !== 'inactive') recorder.stop();
       if (error) reject(error);
@@ -65,6 +81,7 @@ export function recordRadioReturn(track: MediaStreamTrack, context: AudioContext
     } catch (error) { finish(error); }
   });
 }
+
 
 /** One private two-client radio session, with bounded capture and no persistent recording. */
 export class RadioCheck {
