@@ -38,5 +38,7 @@ test('The finale renders its greeting and fireworks behind a non-interactive sce
  assert.ok(finale.includes('<span>Happy</span><strong>Halloween</strong>'));
  assert.equal((finale.match(/class="login-halloween-firework"/g)||[]).length,6);
  assert.ok(finale.includes('aria-hidden="true"'));
- assert.ok(fs.readFileSync('src/app/globals.css','utf8').includes('overflow: hidden; pointer-events: none;'));
+ const scene = fs.readFileSync('src/app/globals.css','utf8').match(/\.login-scene\[data-halloween-stage\]\s*\{([^}]+)\}/)?.[1] || '';
+ assert.match(scene,/overflow:\s*hidden/);
+ assert.match(scene,/pointer-events:\s*none/);
 });

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import AdminDirectory from './AdminDirectory';
 import AdminOperations from '@/components/AdminOperations';
 import {
   Users, Clock, Building2, Plane, FileText, Shield, Award, Landmark,
@@ -98,7 +99,7 @@ const sections: Section[] = [
       { href: '/admin/logs', label: 'Journal d\'activité', desc: 'Toutes les actions du site', icon: ScrollText },
       { href: '/admin/atis-bots', label: 'Bots ATIS', desc: 'Diagnostic & déploiement multi-bot', icon: Radio },
       { href: '/admin/radar-beta', label: 'Radar beta', desc: 'Prototype radar ATC', icon: Activity },
-      { href: '/admin/support-bot', label: 'Bot assistance Discord', desc: 'Tickets IA, panel et sections', icon: Bot },
+      { href: '/admin/support-bot', label: 'PTFR Assistance', desc: 'Tickets Discord, équipe et configuration', icon: Bot },
       { href: '/app/calendrier', label: 'Calendrier site', desc: 'Événements PTFR (édition admin)', icon: CalendarDays },
       { href: '/admin/evenements-majeurs', label: 'Événements majeurs', desc: 'Manifestes, slots et réservations ATC', icon: CalendarDays },
     ],
@@ -107,14 +108,16 @@ const sections: Section[] = [
 
 interface AdminStats {
   counts: Record<string, number>;
-  totalPilotes: number;
-  totalCompagnies: number;
-  totalVolsValides: number;
+  totalPilotes: number | null;
+  totalCompagnies: number | null;
+  totalVolsValides: number | null;
 }
 
 async function getAdminData(): Promise<AdminStats> {
   const counts: Record<string, number> = {};
-  let totalPilotes = 0, totalCompagnies = 0, totalVolsValides = 0;
+  let totalPilotes: number | null = null;
+  let totalCompagnies: number | null = null;
+  let totalVolsValides: number | null = null;
   try {
     const admin = createAdminClient();
     const results = await Promise.allSettled([
@@ -129,14 +132,16 @@ async function getAdminData(): Promise<AdminStats> {
       admin.from('vols').select('*', { count: 'exact', head: true }).eq('statut', 'validé'),
     ]);
     const keys = ['passwordResetRequests', 'volsEnAttente', 'plansNonClotures', 'aeroschoolResponses', 'demandesRevente', 'incidentsEnAttente'];
-    results.slice(0, 6).forEach((r, i) => {
-      counts[keys[i]] = (r.status === 'fulfilled' && !(r.value as { error?: unknown })?.error)
-        ? ((r.value as { count?: number | null }).count ?? 0) : 0;
+    const totals = results.map(result => result.status === 'fulfilled' && !result.value.error
+      ? result.value.count ?? null : null);
+    keys.forEach((key, i) => {
+      const count = totals[i];
+      if (count !== null) counts[key] = count;
     });
-    totalPilotes = (results[6].status === 'fulfilled' ? (results[6].value as { count?: number | null }).count : null) ?? 0;
-    totalCompagnies = (results[7].status === 'fulfilled' ? (results[7].value as { count?: number | null }).count : null) ?? 0;
-    totalVolsValides = (results[8].status === 'fulfilled' ? (results[8].value as { count?: number | null }).count : null) ?? 0;
-  } catch {}
+    [totalPilotes, totalCompagnies, totalVolsValides] = totals.slice(6);
+  } catch {
+    console.warn('[admin] Statistiques indisponibles');
+  }
   return { counts, totalPilotes, totalCompagnies, totalVolsValides };
 }
 
@@ -154,16 +159,8 @@ export default async function AdminPage() {
 
   return (
     <div className="space-y-8">
-      <AdminOperations />
-
-      {/* ── Hero header ── */}
-      <div className="relative overflow-hidden rounded-2xl shadow-xl">
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950">
-          <div className="absolute inset-0 bg-cockpit-grid opacity-20" />
-          <div className="absolute -top-20 -right-20 w-80 h-80 rounded-full bg-sky-500/5 blur-3xl" />
-          <div className="absolute -bottom-10 -left-10 w-60 h-60 rounded-full bg-purple-500/5 blur-3xl" />
-        </div>
-        <div className="relative z-10 p-6">
+      <div className="workspace-banner">
+        <div className="p-5 sm:p-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div>
               <div className="flex items-center gap-3 mb-1">
@@ -172,7 +169,7 @@ export default async function AdminPage() {
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Administration</h1>
               </div>
-              <p className="text-slate-400 text-sm">Panneau de gestion centralisé</p>
+              <p className="text-slate-400 text-sm">Suivi du réseau et demandes à traiter</p>
             </div>
             {totalPending > 0 && (
               <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30">
@@ -197,7 +194,7 @@ export default async function AdminPage() {
                 <Users className="h-4 w-4 text-sky-400" />
               </div>
               <div>
-                <p className="text-xl font-bold text-sky-300 tabular-nums">{totalPilotes.toLocaleString('fr-FR')}</p>
+                <p className="text-xl font-bold text-sky-300 tabular-nums">{totalPilotes?.toLocaleString('fr-FR') ?? '—'}</p>
                 <p className="text-xs text-slate-500">Pilotes</p>
               </div>
             </div>
@@ -206,7 +203,7 @@ export default async function AdminPage() {
                 <Building2 className="h-4 w-4 text-violet-400" />
               </div>
               <div>
-                <p className="text-xl font-bold text-violet-300 tabular-nums">{totalCompagnies.toLocaleString('fr-FR')}</p>
+                <p className="text-xl font-bold text-violet-300 tabular-nums">{totalCompagnies?.toLocaleString('fr-FR') ?? '—'}</p>
                 <p className="text-xs text-slate-500">Compagnies</p>
               </div>
             </div>
@@ -215,7 +212,7 @@ export default async function AdminPage() {
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
               </div>
               <div>
-                <p className="text-xl font-bold text-emerald-300 tabular-nums">{totalVolsValides.toLocaleString('fr-FR')}</p>
+                <p className="text-xl font-bold text-emerald-300 tabular-nums">{totalVolsValides?.toLocaleString('fr-FR') ?? '—'}</p>
                 <p className="text-xs text-slate-500">Vols validés</p>
               </div>
             </div>
@@ -223,13 +220,23 @@ export default async function AdminPage() {
         </div>
       </div>
 
-      {sections.map(section => {
+      {(Object.keys(counts).length < 6 || [totalPilotes, totalCompagnies, totalVolsValides].includes(null)) && (
+        <p role="status" className="text-sm text-amber-300">Certains compteurs sont indisponibles. Les totaux affichés peuvent être partiels.</p>
+      )}
+      <AdminDirectory groups={sections.map(section => ({
+        title: section.title,
+        links: section.links.map(({ href, label, desc, countKey }) => ({
+          href, label, desc, count: countKey ? counts[countKey] : undefined,
+        })),
+      }))} />
+      <AdminOperations />
+      {sections.map((section, index) => {
         const SectionIcon = section.icon;
         const colors = COLOR_MAP[section.color] || COLOR_MAP.slate;
         const sectionHasPending = section.links.some(l => l.countKey && (counts[l.countKey] ?? 0) > 0);
 
         return (
-          <div key={section.title}>
+          <div key={section.title} id={`outils-${index}`} className="scroll-mt-24">
             <div className="flex items-center gap-2 mb-3">
               <SectionIcon className={`h-5 w-5 ${colors.text}`} />
               <h2 className="text-lg font-semibold text-slate-200">{section.title}</h2>
@@ -270,7 +277,7 @@ export default async function AdminPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="font-medium text-slate-200 group-hover:text-white transition-colors">{link.label}</p>
-                      {link.desc && <p className="text-xs text-slate-500 group-hover:text-slate-400 transition-colors truncate">{link.desc}</p>}
+                      {link.desc && <p className="text-xs text-slate-400 group-hover:text-slate-300 transition-colors">{link.desc}</p>}
                       {hasBadge && <p className="text-xs text-amber-400/80 mt-0.5">{count} en attente</p>}
                     </div>
                   </Link>

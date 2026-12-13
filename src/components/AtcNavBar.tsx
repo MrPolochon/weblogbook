@@ -9,7 +9,7 @@ import {
   Moon, Sun, ChevronDown, Flame, Landmark, Radar, BookOpen, Plus,
   CalendarDays, Grid2X2, X, ArrowLeft,
 } from 'lucide-react';
-import SpaceNavHeader, { SPACE_NAV_BUTTON } from '@/components/SpaceNavHeader';
+import SpaceNavHeader, { SpaceSearch, SPACE_NAV_BUTTON } from '@/components/SpaceNavHeader';
 import AtcPhonebookButton from '@/components/AtcPhonebookButton';
 import AtcTelephone from '@/components/AtcTelephone';
 import StationComBox from '@/components/StationComBox';
@@ -407,7 +407,14 @@ export default function AtcNavBar({
         </nav>
 
         {/* Zone 3 : Accès rapide Messagerie, Outils & Compte */}
-        <div className="order-2 flex items-center gap-1.5 lg:order-3">
+        <div className="atc-nav-actions order-2 flex items-center gap-1.5 lg:order-3">
+          <SpaceSearch pathname={pathname} items={[
+            { href: '/atc', label: 'Console ATC' },
+            { href: '/atc/reservations', label: 'Réserver une position' },
+            ...allTools,
+            { href: '/carte-atc', label: 'Carte ATC' },
+            { href: '/atc/compte', label: 'Compte' },
+          ]} />
           <Link
             href="/atc/messagerie"
             aria-label="Messagerie ATC"

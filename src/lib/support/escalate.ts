@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getSupportConfig } from '@/lib/support/bot-auth';
-import { discordRenameChannel, discordSendMessage } from '@/lib/support/discord-api';
-import { motifUsesInstructor, ticketChannelName } from '@/lib/support/motifs';
+import { discordSendMessage } from '@/lib/support/discord-api';
+import { motifUsesInstructor } from '@/lib/support/motifs';
 import { withResolutionOfferedNote } from '@/lib/support/ticket-actions';
 
 type SupportConfigLike = {
@@ -89,9 +89,6 @@ export async function escalateTicketToStaff(channelId: string, note: string, opt
       .eq('staff_pinged_at', claimedAt);
     if (error) throw new Error(error.message);
 
-    try {
-      await discordRenameChannel(channelId, ticketChannelName('staff_needed', ticket.short_id));
-    } catch { /* ignore */ }
 
     const ping = staffPingLine(cfg, String(ticket.motif), options.instructor);
     const out = `${ping} ${note}`.trim();

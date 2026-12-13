@@ -107,7 +107,7 @@ export default async function AtcLayout({
 
   return (
     <AtcThemeProvider>
-      <div className="h-dvh flex flex-col overflow-hidden safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div data-workspace="atc" className="h-dvh flex flex-col overflow-hidden safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <AtcSessionRealtimeGuard userId={user.id} enService={enService} />
         <AtcPlansRealtimeRefresh
           userId={user.id}

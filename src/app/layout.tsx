@@ -6,6 +6,7 @@ import NavigationProgress from '@/components/NavigationProgress';
 import MotionLifecycle from '@/components/MotionLifecycle';
 import { Toaster } from 'sonner';
 import './globals.css';
+import './workspaces.css';
 
 const inter = Inter({
   subsets: ['latin'],

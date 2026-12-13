@@ -1,17 +1,17 @@
+import { randomInt } from 'node:crypto';
+import { ticketChannelName, ticketOpenerName } from '@/lib/support/channel-naming';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getSupportConfig } from '@/lib/support/bot-auth';
-import { classifyMotifFromText, motifUsesInstructor, ticketChannelName, type SupportMotifId } from '@/lib/support/motifs';
-import { discordCreateTextChannel, discordGetMe, discordSendMessage, DISCORD_TICKET_ALLOW } from '@/lib/support/discord-api';
+import { classifyMotifFromText, motifUsesInstructor, type SupportMotifId } from '@/lib/support/motifs';
+import { discordCreateTextChannel, discordDeleteChannel, discordGetMe, discordSendMessage, DISCORD_TICKET_ALLOW } from '@/lib/support/discord-api';
 import { extractFacts } from '@/lib/support/ticket-memory';
 
 function shortId(): string {
-  return Math.random().toString(36).slice(2, 6);
+  return Array.from({ length: 5 }, () => String.fromCharCode(65 + randomInt(26))).join('');
 }
 
-/** Premier message IA : accueil + « comment je peux t’aider ? » — le motif reste interne (catégorie). */
-function ticketGreeting(discordUserId: string, reason: string): string {
-  const snippet = reason.slice(0, 300);
-  return `Salut <@${discordUserId}> ! Je suis l’assistance PTFR. Tu as indiqué : *${snippet}* — dis-moi comment je peux t’aider.`;
+function ticketGreeting(discordUserId: string, code: string): string {
+  return `Bonjour <@${discordUserId}> ! Bienvenue chez PTFR Assistance. Ta demande **${code}** est enregistrée. Peux-tu préciser ce que tu essayais de faire et ce qui s’est passé ?`;
 }
 
 export type OpenTicketOk = { ok: true; channel_id: string; motif: string; short_id: string };
@@ -27,12 +27,13 @@ export type OpenTicketResult = OpenTicketOk | OpenTicketErr;
 export async function openSupportTicket(args: {
   discordUserId: string;
   discordUsername: string;
+  fallbackUsername?: string;
   reason: string;
 }): Promise<OpenTicketResult> {
   const discordUserId = String(args.discordUserId || '');
-  const discordUsername = String(args.discordUsername || '');
+  const discordUsername = ticketOpenerName(args.discordUsername, args.fallbackUsername);
   const reason = String(args.reason || '').trim();
-  if (!discordUserId || !reason) {
+  if (!/^\d{1,20}$/.test(discordUserId) || !reason) {
     return { ok: false, status: 400, error: 'discord_user_id et reason requis' };
   }
 
@@ -42,12 +43,14 @@ export async function openSupportTicket(args: {
   }
 
   const admin = createAdminClient();
-  const { data: existing } = await admin
+  const findOpen = () => admin
     .from('support_tickets')
     .select('channel_id, short_id, motif')
     .eq('discord_user_id', discordUserId)
     .is('closed_at', null)
     .maybeSingle();
+  const { data: existing, error: lookupError } = await findOpen();
+  if (lookupError) return { ok: false, status: 503, error: 'Vérification des tickets indisponible.' };
   if (existing) {
     return {
       ok: false,
@@ -65,7 +68,13 @@ export async function openSupportTicket(args: {
     return { ok: false, status: 400, error: 'Sections Discord manquantes — re-provisionnez la config' };
   }
 
-  const sid = shortId();
+  const { data: link, error: linkError } = await admin
+    .from('discord_links')
+    .select('user_id')
+    .eq('discord_user_id', discordUserId)
+    .eq('status', 'active')
+    .maybeSingle();
+  if (linkError) return { ok: false, status: 503, error: 'Vérification du compte indisponible.' };
   const everyone = cfg.guild_id;
   let botId = '';
   try {
@@ -88,45 +97,57 @@ export async function openSupportTicket(args: {
   ];
 
   try {
-    const ch = await discordCreateTextChannel({
-      guildId: cfg.guild_id,
-      name: ticketChannelName('ia', sid),
-      parentId,
-      topic: reason.slice(0, 200),
-      overwrites,
-    });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sid = shortId();
+      const greeting = ticketGreeting(discordUserId, sid);
+      const ch = await discordCreateTextChannel({
+        guildId: cfg.guild_id,
+        name: ticketChannelName(discordUsername, sid),
+        parentId,
+        topic: reason.slice(0, 200),
+        overwrites,
+      });
+      const { error } = await admin.from('support_tickets').insert({
+        short_id: sid,
+        discord_user_id: discordUserId,
+        discord_username: discordUsername,
+        channel_id: ch.id,
+        motif,
+        statut: 'ia',
+        reason_text: reason,
+        user_id: link?.user_id ?? null,
+        conversation: [
+          { role: 'user', content: reason },
+          { role: 'assistant', content: greeting },
+        ],
+        memory_notes: extractFacts(reason).join('\n') || null,
+        last_human_at: new Date().toISOString(),
+        inactivity_nudge: 0,
+      });
 
-    const { data: link } = await admin
-      .from('discord_links')
-      .select('user_id')
-      .eq('discord_user_id', discordUserId)
-      .eq('status', 'active')
-      .maybeSingle();
+      if (error) {
+        // Une coupure réseau peut masquer une insertion réussie. Ne jamais
+        // supprimer le salon dans ce cas, ni celui d'un ticket concurrent.
+        if (/^[A-Z0-9]{5}$/.test(error.code || '')) {
+          await discordDeleteChannel(ch.id);
+          if (error.code === '23505') {
+            const { data: other, error: recheckError } = await findOpen();
+            if (other) return { ok: false, status: 409, error: 'already_open', channel_id: other.channel_id };
+            if (!recheckError && error.message.includes('idx_support_tickets_code')) continue;
+          }
+        }
+        console.error('[support] Enregistrement du ticket impossible', error.code, ch.id);
+        return { ok: false, status: 503, error: 'Impossible de confirmer le ticket. Réessaie dans un instant.' };
+      }
 
-    const greeting = ticketGreeting(discordUserId, reason);
-
-    await admin.from('support_tickets').insert({
-      short_id: sid,
-      discord_user_id: discordUserId,
-      discord_username: discordUsername,
-      channel_id: ch.id,
-      motif,
-      statut: 'ia',
-      reason_text: reason,
-      user_id: link?.user_id ?? null,
-      conversation: [
-        { role: 'user', content: reason },
-        { role: 'assistant', content: greeting },
-      ],
-      memory_notes: extractFacts(reason).join('\n') || null,
-      last_human_at: new Date().toISOString(),
-      inactivity_nudge: 0,
-    });
-
-    // Pas de boutons ici : le panneau n'apparaît que lorsque l'IA croit avoir résolu.
-    await discordSendMessage(ch.id, greeting);
-
-    return { ok: true, channel_id: ch.id, motif, short_id: sid };
+      try {
+        await discordSendMessage(ch.id, greeting);
+      } catch {
+        console.warn('[support] Accueil non envoyé', ch.id);
+      }
+      return { ok: true, channel_id: ch.id, motif, short_id: sid };
+    }
+    return { ok: false, status: 503, error: 'Code indisponible. Réessaie dans un instant.' };
   } catch (e) {
     return {
       ok: false,

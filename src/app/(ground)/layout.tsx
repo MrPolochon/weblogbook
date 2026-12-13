@@ -72,7 +72,7 @@ export default async function GroundLayout({
   }
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#070b14]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div data-workspace="ground" className="min-h-dvh flex flex-col bg-[#070b14]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {!groundSession && <InactivityLogout />}
       <GroundInactivityGuard userId={user.id} sessionId={groundSession?.id ?? null}>
       <GroundNavBar

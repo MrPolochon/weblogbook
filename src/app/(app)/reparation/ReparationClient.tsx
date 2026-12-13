@@ -368,7 +368,7 @@ export default function ReparationClient({ userId }: { userId: string }) {
       )}
 
       {/* === HERO HEADER === */}
-      <header className="card overflow-hidden p-0 border-slate-700/60 transition-shadow hover:shadow-xl hover:shadow-orange-500/5">
+      <header className="card workspace-banner overflow-hidden p-0 border-slate-700/60 transition-shadow hover:shadow-xl hover:shadow-orange-500/5">
         <div className="bg-gradient-to-br from-orange-500/10 via-slate-800/10 to-amber-500/10 p-5 sm:p-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div className="flex items-center gap-4 min-w-0">
@@ -432,7 +432,7 @@ export default function ReparationClient({ userId }: { userId: string }) {
       {success && <p className="text-emerald-400 text-sm animate-fade-in">{success}</p>}
 
       {/* === NAV TABS PILLS === */}
-      <nav className="sticky top-0 z-20 -mx-4 sm:-mx-5 lg:-mx-6 px-4 sm:px-5 lg:px-6 py-2 bg-slate-950 border-y border-slate-800">
+      <nav aria-label="Gestion des réparations" className="sticky top-14 z-20 -mx-4 sm:-mx-5 lg:-mx-6 px-4 sm:px-5 lg:px-6 py-2 bg-slate-950 border-y border-slate-800">
         <div className="flex gap-2 overflow-x-auto scrollbar-thin">
           {tabs.map(t => {
             const Icon = t.icon;

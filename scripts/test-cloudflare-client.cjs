@@ -23,6 +23,11 @@ async function harness(run, canPublish=true) {
     constructor() { contexts.push(this); }
     async resume() {}
     async close() { this.state = 'closed'; }
+    createOscillator() {
+      let gain;
+      return { connect(target) { gain = target; }, start() { assert.equal(gain.gain.value, 0); }, stop() {} };
+    }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
     createAnalyser() { return { disconnect() {}, getFloatTimeDomainData(data) { data.fill(0); } }; }
     createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{ kind:'audio', enabled:true, silence:true, stop() {} }] } }; }
@@ -90,7 +95,11 @@ test('connect publishes silence without acquiring the microphone, and exchanges 
   assert.equal(h.captures(),0);
   assert.equal(h.pcs[0].sender.track.silence,true);
   assert.deepEqual(h.calls.map(c=>c.action),['hello','publish','published']);
-  assert.match(h.calls[1].payload.sessionDescription.sdp,/usedtx=1/);
+  // Keep the silent RTP stream alive between short push-to-talk transmissions.
+  const sdp = h.calls[1].payload.sessionDescription.sdp;
+  assert.doesNotMatch(sdp, /usedtx=1/);
+  assert.match(sdp, /useinbandfec=1/);
+  assert.match(sdp, /maxaveragebitrate=24000/);
   assert.equal(h.room.state,'connected');
 }));
 test('desktop capture is disabled before publication and mute takes effect synchronously',async()=>harness(async h=>{

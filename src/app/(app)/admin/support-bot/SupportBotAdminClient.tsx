@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Bot, Save, Slash } from 'lucide-react';
-import { DEFAULT_INSTRUCTOR_MOTIFS, SUPPORT_MOTIFS } from '@/lib/support/motifs';
+import { slugifyChannelLabel, ticketChannelName } from '@/lib/support/channel-naming';
+import { DEFAULT_INSTRUCTOR_MOTIFS, SUPPORT_MOTIFS, SUPPORT_STATUSES, type SupportStatus } from '@/lib/support/motifs';
 
 type Config = {
   guild_id: string | null;
@@ -153,7 +154,14 @@ export default function SupportBotAdminClient() {
   const [roles, setRoles] = useState<DiscordRole[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [ticketState, setTicketState] = useState<'loading' | 'error' | 'ready'>('loading');
   const [tickets, setTickets] = useState<Array<{
+    id: string;
+    discord_username: string | null;
+    reason_text: string;
+    statut: SupportStatus;
     short_id: string;
     motif: string;
     closed_at: string | null;
@@ -167,14 +175,28 @@ export default function SupportBotAdminClient() {
     status: string; total?: number; completed?: number; dm_unavailable?: number; retrying?: number;
   } | null>(null);
 
+  const visibleTickets = useMemo(() => {
+    const query = slugifyChannelLabel(search);
+    return tickets.filter(ticket => {
+      if (filter === 'open' && ticket.closed_at) return false;
+      if (filter === 'closed' && !ticket.closed_at) return false;
+      if (filter === 'staff' && (ticket.closed_at || ticket.statut !== 'staff_needed')) return false;
+      return !query || ticketChannelName(ticket.discord_username, ticket.short_id).toUpperCase().includes(query)
+        || ticket.discord_username?.toUpperCase().includes(search.trim().toUpperCase());
+    });
+  }, [tickets, filter, search]);
+
   async function refreshTickets() {
+    setTicketState('loading');
     try {
       const response = await fetch('/api/support/tickets', { credentials: 'include' });
       if (!response.ok) throw new Error('Chargement impossible');
       const data = await response.json();
       setTickets(data.tickets || []);
+      setTicketState('ready');
       setUpdateReset(data.update_reset || null);
     } catch {
+      setTicketState('error');
       setUpdateReset({ status: 'unavailable' });
     }
   }
@@ -284,7 +306,49 @@ export default function SupportBotAdminClient() {
   }
 
   return (
-    <div className="card space-y-4 max-w-xl">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(24rem,1fr)]">
+    <section className="card min-w-0 space-y-4" aria-label="Tickets Discord">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">Demandes d’assistance</h2>
+          <p className="text-xs text-slate-400">Les 100 tickets les plus récents</p>
+        </div>
+        <button type="button" className="btn-secondary" disabled={ticketState === 'loading'} onClick={() => void refreshTickets()}>Actualiser</button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input type="search" aria-label="Pseudo ou code du ticket" placeholder="Pseudo ou code, ex. FORVR" value={search}
+          onChange={event => setSearch(event.target.value)} className="input min-w-0 flex-1 basis-48" />
+        <select className="input w-auto" aria-label="État du ticket" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">Tous</option><option value="open">Ouverts</option>
+          <option value="staff">Staff requis</option><option value="closed">Fermés</option>
+        </select>
+      </div>
+      <p role="status" className="text-xs text-slate-400">
+        {ticketState === 'loading' ? 'Chargement…' : ticketState === 'error' ? 'Actualisation impossible. Réessaie dans un instant.'
+          : visibleTickets.length ? `${visibleTickets.length} sur ${tickets.length}` : 'Aucun ticket correspondant.'}
+      </p>
+      <div className="max-h-[68dvh] divide-y divide-slate-700/60 overflow-y-auto">
+        {visibleTickets.map(t => (
+          <details key={t.id} className="group py-3 text-sm">
+            <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg p-2 hover:bg-slate-800/70">
+              <span className="min-w-0">
+                <strong className="break-words text-slate-100">{t.discord_username || 'Membre'}</strong>
+                <span className="ml-2 rounded bg-indigo-400/15 px-2 py-1 font-mono text-xs text-indigo-200">{t.short_id}</span>
+                <span className="mt-2 block text-xs text-slate-400">{SUPPORT_MOTIFS.find(m => m.id === t.motif)?.label || t.motif} · {new Date(t.created_at).toLocaleString('fr-FR')}</span>
+              </span>
+              <span className={t.closed_at ? 'text-slate-400' : t.statut === 'staff_needed' ? 'text-amber-300' : 'text-emerald-300'}>
+                {t.closed_at ? 'Fermé' : SUPPORT_STATUSES[t.statut]?.label || 'Ouvert'} <span aria-hidden="true" className="inline-block group-open:rotate-180">⌄</span>
+              </span>
+            </summary>
+            <p className="mt-2 break-words text-slate-200">{t.reason_text}</p>
+            {t.transcript_token && <a href={`/support/transcript/${t.transcript_token}`} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sky-400 hover:underline">Ouvrir la conversation</a>}
+            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-400">{t.transcript || 'Conversation non archivée'}</pre>
+          </details>
+        ))}
+      </div>
+    </section>
+    <div className="card min-w-0 space-y-4">
+      <h2 className="text-lg font-bold">Configuration Discord</h2>
       <p className="text-sm text-slate-400">
         Le serveur vient de <code className="text-xs">DISCORD_GUILD_ID</code> (Vercel). Choisis les salons et rôles ci-dessous.
         L’instructeur a accès et est pingé seulement sur les motifs cochés (CAT, instruction…).
@@ -424,29 +488,7 @@ export default function SupportBotAdminClient() {
           <button type="button" className="btn-secondary" onClick={() => void refreshTickets()}>Actualiser le suivi</button>
         </div>
       )}
-      {tickets.length > 0 && (
-        <div className="space-y-2 pt-4 border-t border-slate-700/50">
-          <h3 className="text-sm font-semibold text-slate-200">Derniers tickets (logs site)</h3>
-          {tickets.slice(0, 20).map((t) => (
-            <details key={t.short_id + t.created_at} className="text-xs text-slate-400">
-              <summary className="cursor-pointer text-slate-300">
-                {t.short_id} · {t.motif} · {t.closed_at ? 'fermé' : 'ouvert'} · {new Date(t.created_at).toLocaleString('fr-FR')}
-              </summary>
-              {t.transcript_token ? (
-                <a
-                  href={`/support/transcript/${t.transcript_token}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2 inline-block text-sky-400 hover:underline"
-                >
-                  Ouvrir la conversation
-                </a>
-              ) : null}
-              <pre className="mt-2 whitespace-pre-wrap max-h-48 overflow-auto">{t.transcript || 'Pas encore de transcript'}</pre>
-            </details>
-          ))}
-        </div>
-      )}
+    </div>
     </div>
   );
 }

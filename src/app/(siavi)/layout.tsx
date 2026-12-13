@@ -83,7 +83,7 @@ export default async function SiaviLayout({
   }
 
   return (
-    <SiaviWorkspaceShell><div className="min-h-dvh flex flex-col safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <SiaviWorkspaceShell><div data-workspace="siavi" className="min-h-dvh flex flex-col safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {pendingPlanId && <PendingReportGuard pendingPlanId={pendingPlanId} />}
       <InactivityLogout />
       <AutoRefresh

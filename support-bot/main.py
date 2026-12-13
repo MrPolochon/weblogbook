@@ -760,7 +760,8 @@ class ReasonModal(discord.ui.Modal, title="Ouvrir un ticket"):
                 "/api/support/bot/open",
                 {
                     "discord_user_id": str(interaction.user.id),
-                    "discord_username": str(interaction.user),
+                    "discord_username": interaction.user.display_name,
+                    "fallback_username": interaction.user.name,
                     "reason": str(self.reason.value),
                 },
             )
@@ -779,7 +780,7 @@ class ReasonModal(discord.ui.Modal, title="Ouvrir un ticket"):
             await interaction.followup.send(data.get("error") or "Impossible d'ouvrir le ticket.", ephemeral=True)
             return
         ch = data.get("channel_id")
-        await interaction.followup.send(f"Ticket créé : <#{ch}>", ephemeral=True)
+        await interaction.followup.send(f"Ticket **{data.get('short_id')}** créé · <#{ch}>", ephemeral=True)
 
 
 class PanelView(discord.ui.View):

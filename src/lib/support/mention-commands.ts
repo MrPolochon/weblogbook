@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getSupportConfig } from '@/lib/support/bot-auth';
-import { ticketChannelNameWithLabel } from '@/lib/support/channel-naming';
+import { slugifyChannelLabel, ticketChannelName } from '@/lib/support/channel-naming';
 import { closeSupportTicket } from '@/lib/support/close-ticket';
 import {
   discordMoveChannel,
@@ -16,7 +16,7 @@ import {
   type MentionActor,
   type MentionIntent,
 } from '@/lib/support/mention-actions';
-import { SUPPORT_MOTIFS, type SupportStatus } from '@/lib/support/motifs';
+import { SUPPORT_MOTIFS } from '@/lib/support/motifs';
 import { RESOLUTION_PANEL_TEXT, TICKET_ACTION_COMPONENTS } from '@/lib/support/ticket-actions';
 
 export type MentionCommandTicket = {
@@ -39,11 +39,6 @@ export type MentionCommandResult = {
   action: MentionIntent['id'];
 };
 
-const STATUSES: SupportStatus[] = ['ia', 'staff_needed', 'waiting', 'staff'];
-
-function safeStatus(raw: string | null): SupportStatus {
-  return STATUSES.includes(raw as SupportStatus) ? (raw as SupportStatus) : 'ia';
-}
 
 function motifLabel(id: string): string {
   return SUPPORT_MOTIFS.find((m) => m.id === id)?.label || id;
@@ -113,12 +108,12 @@ export async function runMentionCommand(args: {
   }
 
   if (intent.id === 'rename') {
-    const raw = intent.label === OPENER_LABEL ? ticket.discord_username || '' : intent.label;
-    const name = ticketChannelNameWithLabel(safeStatus(ticket.statut), ticket.short_id, raw);
-    if (name === ticketChannelNameWithLabel(safeStatus(ticket.statut), ticket.short_id, '')) {
+    const label = intent.label === OPENER_LABEL ? undefined : intent.label;
+    const name = ticketChannelName(ticket.discord_username, ticket.short_id, label);
+    if (!slugifyChannelLabel(label ?? ticket.discord_username ?? '')) {
       await post(
         channelId,
-        `Le pseudo « ${raw || '?'} » ne donne aucun caractère utilisable dans un nom de salon Discord. Donne-moi un nom en lettres, par exemple « renomme le ticket en licence-cat2 ».`,
+        `Ce libellé ne contient aucune lettre ni aucun chiffre utilisable. Donne-moi un nom en lettres, par exemple « renomme le ticket en licence-cat2 ».`,
       );
       return { posted: true, action: 'rename' };
     }

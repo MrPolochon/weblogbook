@@ -17,10 +17,10 @@ export default async function SupportBotAdminPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
           <Bot className="h-7 w-7 text-indigo-400" />
-          Bot assistance Discord
+          PTFR Assistance
         </h1>
         <p className="text-slate-400 mt-1 text-sm">
-          Configuration en amont : panel, 11 sections, logs. Le bot ne parle que dans les tickets.
+          Retrouve une conversation par pseudo ou par code et configure les accès Discord.
         </p>
       </div>
       <SupportBotAdminClient />

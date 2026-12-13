@@ -54,15 +54,15 @@ export default async function PilotDashboardPage() {
 
   return <div className="space-y-6">
     <MajorEventBanner />
-    <header className="flex flex-wrap items-start justify-between gap-6 border-b border-slate-700/70 pb-6">
-      <div><p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">PTFS · Opérations pilotes</p>
+    <header className="workspace-hero">
+      <div><p className="workspace-kicker">PTFS · Opérations pilotes</p>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-100 sm:text-3xl">Salle de préparation du vol</h1>
         <p className="mt-2 text-sm text-slate-400">{profileResult.data?.identifiant ? `${profileResult.data.identifiant} · ` : ''}Votre situation, vos vols et vos prochaines actions.</p>
       </div><PilotUtcClock />
     </header>
     {partialError && <div role="alert" className="flex items-start gap-3 rounded-lg border border-amber-800/60 bg-amber-950/20 p-4 text-sm text-amber-100"><CircleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0"/><p>Certaines données sont indisponibles. Vos vols et votre solde ne sont pas remis à zéro. <Link href="/pilote" className="font-semibold underline">Réessayer</Link></p></div>}
     {blocked && <div role="alert" className="rounded-lg border border-red-800/60 bg-red-950/20 p-4 text-sm text-red-200">Votre compte est temporairement bloqué. Consultez <Link href="/compte" className="underline">votre compte</Link> avant de préparer un nouveau vol.</div>}
-    <section aria-label="Situation du pilote" className="grid gap-3 sm:grid-cols-3">
+    <section aria-label="Situation du pilote" className="workspace-metrics grid gap-3 sm:grid-cols-3">
       <DashboardMetric label="Temps de vol validé" value={summary && !profileResult.error && totalMinutes !== null ? formatDuree(totalMinutes) : 'Indisponible'} detail="Vols validés et heures initiales" icon={Clock3}/>
       <DashboardMetric label="Carnet de vol" value={summary ? `${summary.validated} vol${summary.validated > 1 ? 's' : ''} validé${summary.validated > 1 ? 's' : ''}` : 'Indisponible'} detail={summary ? `${summary.pending} en attente de validation · historique complet` : 'Consulter le carnet pour réessayer'} icon={CheckCheck}/>
       <DashboardMetric label="Compte personnel" value={balanceResult.error ? 'Indisponible' : balanceResult.data ? money(Number(balanceResult.data.solde)) : 'Aucun compte'} detail="Solde Felitz Bank · hors chèques non encaissés" icon={Landmark}/>
@@ -81,7 +81,7 @@ export default async function PilotDashboardPage() {
         <FollowUp href="/felitz-bank" title="Consulter les règlements" description="Vérifier votre compte et les paiements reçus."/>
       </aside>
     </div>
-    <section aria-labelledby="pilot-resources"><div className="mb-4 flex items-center gap-2"><Map aria-hidden className="h-4 w-4 text-slate-500"/><h2 id="pilot-resources" className="font-semibold text-slate-100">Préparation et ressources</h2></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{resources.map(({ href, title, text, icon: Icon }) => <Link key={href} href={href} className="group flex min-h-28 gap-3 rounded-lg border border-slate-700/70 bg-slate-900/40 p-4 transition-colors hover:border-slate-500 hover:bg-slate-900"><Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-slate-400"/><div><h3 className="text-sm font-semibold text-slate-200 group-hover:text-white">{title}</h3><p className="mt-1 text-xs leading-relaxed text-slate-400">{text}</p></div></Link>)}</div></section>
+    <section aria-labelledby="pilot-resources" className="rounded-2xl border border-slate-800 bg-slate-950/25 p-4 sm:p-5"><div className="mb-4 flex items-center gap-2"><Map aria-hidden className="h-4 w-4 text-slate-500"/><h2 id="pilot-resources" className="font-semibold text-slate-100">Préparation et ressources</h2></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{resources.map(({ href, title, text, icon: Icon }) => <Link key={href} href={href} className="group flex min-h-24 gap-3 rounded-xl border border-slate-700/70 bg-slate-900/40 p-4 transition-colors hover:border-slate-500 hover:bg-slate-900"><Icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-slate-400"/><div><h3 className="text-sm font-semibold text-slate-200 group-hover:text-white">{title}</h3><p className="mt-1 text-xs leading-relaxed text-slate-400">{text}</p></div></Link>)}</div></section>
   </div>;
 }
 

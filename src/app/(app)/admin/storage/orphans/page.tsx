@@ -320,7 +320,7 @@ export default function StorageOrphansPage() {
             <code className="text-xs ml-1">alliances.logo_url</code>,
             <code className="text-xs ml-1">entreprises_reparation.logo_url</code>,
             <code className="text-xs ml-1">document_files.storage_path</code>,
-            <code className="text-xs ml-1">instruction_notes_archives.storage_path</code>.
+            <code className="text-xs ml-1">instruction_formation_archives.storage_path</code>.
           </p>
           <p className="text-amber-200/70 text-xs mt-1">
             Une seconde verification est faite cote serveur avant la suppression effective.

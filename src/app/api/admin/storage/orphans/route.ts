@@ -32,11 +32,17 @@ async function listAllFiles(
   bucketId: string,
   folder = ''
 ): Promise<Array<{ path: string; name: string; size: number; mimetype: string | null; created_at: string }>> {
-  const { data: items } = await admin.storage.from(bucketId).list(folder || undefined, {
-    limit: 1000,
-    sortBy: { column: 'name', order: 'asc' },
-  });
-  if (!items) return [];
+  const items = [];
+  for (;;) {
+    const { data, error } = await admin.storage.from(bucketId).list(folder || undefined, {
+      limit: 1000,
+      offset: items.length,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error || !data) throw new Error('Stockage indisponible');
+    items.push(...data);
+    if (data.length < 1000) break;
+  }
 
   const out: Array<{ path: string; name: string; size: number; mimetype: string | null; created_at: string }> = [];
   for (const item of items) {
@@ -64,7 +70,9 @@ function extractStoragePath(value: string | null | undefined, bucket: string): s
   if (!value) return null;
   const marker = `/${bucket}/`;
   const idx = value.indexOf(marker);
-  if (idx >= 0) return value.substring(idx + marker.length);
+  if (idx >= 0 && /^https?:\/\//i.test(value)) {
+    return decodeURIComponent(value.substring(idx + marker.length).split(/[?#]/)[0]);
+  }
   // Si c'est deja un path direct (cas documents)
   if (!value.startsWith('http')) return value;
   return null;
@@ -77,67 +85,49 @@ async function collectReferencedPaths(
   const cartesIdentite = new Set<string>();
   const documents = new Set<string>();
 
-  const queries = await Promise.allSettled([
-    admin.from('compagnies').select('logo_url'),
-    admin.from('cartes_identite').select('logo_url, photo_url'),
-    admin.from('alliances').select('logo_url'),
-    admin.from('entreprises_reparation').select('logo_url'),
-    admin.from('document_files').select('storage_path'),
-    admin.from('instruction_notes_archives').select('storage_bucket, storage_path'),
-    admin.from('incidents_vol').select('images_urls'),
-    admin.from('compagnie_avions').select('avion_image_url'),
+  function addPath(set: Set<string>, bucket: string, value: unknown) {
+    if (!value) return;
+    if (typeof value !== 'string') throw new Error('Référence de fichier invalide');
+    const path = extractStoragePath(value, bucket);
+    if (path) set.add(path);
+  }
+  const addCarte = (v: unknown) => addPath(cartesIdentite, 'cartes-identite', v);
+  const addDoc = (v: unknown) => addPath(documents, 'documents', v);
+
+  // Le plafond de lignes de l'API peut être inférieur au nombre de documents.
+  // Une erreur de lecture doit interrompre le scan ET la suppression.
+  async function scan(table: string, columns: string, visit: (row: Record<string, unknown>) => void) {
+    let after: string | null = null;
+    for (;;) {
+      let query = admin.from(table).select('id,' + columns).order('id').limit(500);
+      if (after !== null) query = query.gt('id', after);
+      const { data, error } = await query;
+      if (error || !data) throw new Error('Lecture impossible de ' + table);
+      if (!data.length) break;
+      const rows = data as unknown as Record<string, unknown>[];
+      rows.forEach(visit);
+      const last = rows[rows.length - 1].id;
+      if (last == null || String(last) === after) throw new Error('Pagination interrompue');
+      after = String(last);
+    }
+  }
+
+  await Promise.all([
+    ...['compagnies', 'alliances', 'entreprises_reparation'].map(table =>
+      scan(table, 'logo_url', row => addCarte(row.logo_url))),
+    scan('cartes_identite', 'logo_url, photo_url', row => { addCarte(row.logo_url); addCarte(row.photo_url); }),
+    scan('document_files', 'storage_path', row => addDoc(row.storage_path)),
+    scan('instruction_formation_archives', 'storage_bucket, storage_path', row => {
+      if (row.storage_bucket === 'cartes-identite') addCarte(row.storage_path);
+      else if (!row.storage_bucket || row.storage_bucket === 'documents') addDoc(row.storage_path);
+    }),
+    scan('incidents_vol', 'images_urls', row => {
+      if (!row.images_urls) return;
+      if (!Array.isArray(row.images_urls)) throw new Error('Références des incidents invalides');
+      row.images_urls.forEach(addCarte);
+    }),
+    scan('compagnie_avions', 'avion_image_url', row => addCarte(row.avion_image_url)),
   ]);
-
-  const addCarte = (v: string | null | undefined) => {
-    const p = extractStoragePath(v, 'cartes-identite');
-    if (p) cartesIdentite.add(p);
-  };
-  const addDoc = (v: string | null | undefined) => {
-    const p = extractStoragePath(v, 'documents');
-    if (p) documents.add(p);
-  };
-
-  // 0 - compagnies
-  if (queries[0].status === 'fulfilled') {
-    for (const r of (queries[0].value.data || []) as Array<{ logo_url: string | null }>) addCarte(r.logo_url);
-  }
-  // 1 - cartes_identite
-  if (queries[1].status === 'fulfilled') {
-    for (const r of (queries[1].value.data || []) as Array<{ logo_url: string | null; photo_url: string | null }>) {
-      addCarte(r.logo_url);
-      addCarte(r.photo_url);
-    }
-  }
-  // 2 - alliances
-  if (queries[2].status === 'fulfilled') {
-    for (const r of (queries[2].value.data || []) as Array<{ logo_url: string | null }>) addCarte(r.logo_url);
-  }
-  // 3 - entreprises_reparation
-  if (queries[3].status === 'fulfilled') {
-    for (const r of (queries[3].value.data || []) as Array<{ logo_url: string | null }>) addCarte(r.logo_url);
-  }
-  // 4 - document_files
-  if (queries[4].status === 'fulfilled') {
-    for (const r of (queries[4].value.data || []) as Array<{ storage_path: string | null }>) addDoc(r.storage_path);
-  }
-  // 5 - instruction_notes_archives
-  if (queries[5].status === 'fulfilled') {
-    for (const r of (queries[5].value.data || []) as Array<{ storage_bucket: string | null; storage_path: string | null }>) {
-      if (!r.storage_path) continue;
-      if (r.storage_bucket === 'documents' || !r.storage_bucket) documents.add(r.storage_path);
-      else if (r.storage_bucket === 'cartes-identite') cartesIdentite.add(r.storage_path);
-    }
-  }
-  // 6 - photos incidents
-  if (queries[6].status === 'fulfilled') {
-    for (const r of (queries[6].value.data || []) as Array<{ images_urls: string[] | null }>) {
-      for (const url of r.images_urls || []) addCarte(url);
-    }
-  }
-  // 7 - images flotte
-  if (queries[7].status === 'fulfilled') {
-    for (const r of (queries[7].value.data || []) as Array<{ avion_image_url: string | null }>) addCarte(r.avion_image_url);
-  }
 
   return { cartesIdentite, documents };
 }
@@ -161,7 +151,8 @@ export async function GET() {
   }
 
   const admin = createAdminClient();
-  const referenced = await collectReferencedPaths(admin);
+  const referenced = await collectReferencedPaths(admin).catch(() => null);
+  if (!referenced) return NextResponse.json({ error: 'Vérification des références incomplète. Opération annulée.' }, { status: 503 });
 
   const refByBucket: Record<string, Set<string>> = {
     'cartes-identite': referenced.cartesIdentite,
@@ -175,7 +166,8 @@ export async function GET() {
     const refSet = refByBucket[bucket];
     if (!refSet) continue;
 
-    const files = await listAllFiles(admin, bucket);
+    const files = await listAllFiles(admin, bucket).catch(() => null);
+    if (!files) return NextResponse.json({ error: 'Inventaire du stockage incomplet.' }, { status: 503 });
     const orphans: OrphanFile[] = [];
 
     for (const f of files) {
@@ -238,7 +230,8 @@ export async function DELETE(req: NextRequest) {
   const admin = createAdminClient();
 
   // Re-verifier que ces paths sont bien orphelins (defense en profondeur)
-  const referenced = await collectReferencedPaths(admin);
+  const referenced = await collectReferencedPaths(admin).catch(() => null);
+  if (!referenced) return NextResponse.json({ error: 'Vérification des références incomplète. Opération annulée.' }, { status: 503 });
   const refByBucket: Record<string, Set<string>> = {
     'cartes-identite': referenced.cartesIdentite,
     documents: referenced.documents,

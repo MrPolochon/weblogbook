@@ -215,35 +215,9 @@ export default async function IfsaPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header avec radar sweep et halo pulsant */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-800 to-purple-900 p-6 sm:p-8 shadow-2xl border border-indigo-400/20 animate-reveal-blur">
-        <div className="absolute inset-0 bg-cockpit-grid opacity-40 pointer-events-none"></div>
-
-        {/* Radar sweep en arrière-plan */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full overflow-hidden opacity-50"
-        >
-          <div
-            className="absolute inset-0 animate-radar-sweep"
-            style={{
-              background:
-                'conic-gradient(from 0deg, rgba(56,189,248,0) 0deg, rgba(56,189,248,0.35) 50deg, rgba(56,189,248,0) 70deg)',
-            }}
-          />
-        </div>
-
-        {/* Petit avion qui glisse */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute top-3 left-0 right-0 h-6 overflow-hidden opacity-30"
-        >
-          <div className="animate-plane-glide text-white/60 text-xs">✈</div>
-        </div>
-
-        <div className="relative flex items-center gap-5 flex-wrap">
+      <div className="workspace-banner p-5 sm:p-7">
+        <div className="flex items-center gap-5 flex-wrap">
           <div className="relative">
-            <div className="absolute inset-0 rounded-2xl bg-sky-400/30 blur-xl animate-halo-pulse" aria-hidden></div>
             <div className="relative p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shadow-glow">
               <Shield className="h-8 w-8 text-white" />
             </div>
@@ -271,7 +245,7 @@ export default async function IfsaPage() {
               Connecté en tant qu&apos;agent <span className="font-semibold text-white">{profile?.identifiant || 'IFSA'}</span>
             </p>
           </div>
-          <div className="hidden sm:flex flex-col items-end text-right">
+          <div className="flex flex-col sm:items-end sm:text-right">
             <div className="text-xs uppercase tracking-widest text-indigo-200/60">Cas actifs</div>
             <div className="text-3xl font-bold text-white tabular-nums">
               {signalementsNouveaux + enquetesOuvertes + sanctionsActives}
@@ -285,7 +259,7 @@ export default async function IfsaPage() {
       </div>
 
       {/* Statistiques avec stagger animation */}
-      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 stagger-enter">
+      <div className="workspace-metrics grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
         {statCards.map((s) => {
           const Icon = s.icon;
           return (

@@ -1,6 +1,4 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { discordRenameChannel } from '@/lib/support/discord-api';
-import { ticketChannelName } from '@/lib/support/motifs';
 
 /** Remise à zéro de l'état de relais : le bot redevient actif sur le ticket. */
 export const IA_RESUME_PATCH = {
@@ -37,9 +35,6 @@ export async function resumeIaOnTicket(channelId: string): Promise<ResumeIaResul
     })
     .eq('id', ticket.id);
 
-  try {
-    await discordRenameChannel(channelId, ticketChannelName('ia', String(ticket.short_id)));
-  } catch { /* ignore */ }
 
   return { ok: true, already, short_id: String(ticket.short_id) };
 }

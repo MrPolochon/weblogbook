@@ -250,17 +250,24 @@ export default function GroundDashboard({
     setTimeout(() => setGameToast(null), 6000);
   }, []);
 
+  const gates = new Map(plans.map(plan => [plan.id, plan.porte]));
+  const queueByGate = demandes.reduce<Record<string, number>>((counts, demande) => {
+    if (demande.statut !== 'pending') return counts;
+    const gate = gates.get(demande.plan_vol_id) || 'Porte non renseignée';
+    counts[gate] = (counts[gate] ?? 0) + 1;
+    return counts;
+  }, Object.create(null));
+
   return (
     <div className="space-y-4">
-      <GroundQueueSummary aeroport={aeroport} gateQueue={Object.entries(demandes.filter(d=>d.statut==='pending').reduce<Record<string,number>>((counts,d)=>{const gate=plans.find(p=>p.id===d.plan_vol_id)?.porte || 'Porte non renseignée';counts[gate]=(counts[gate]??0)+1;return counts;},{})).map(([gate,pending])=>({gate,pending}))} />
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <header className="workspace-hero">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-emerald-900/30 border border-emerald-800/40">
             <Wrench className="h-5 w-5 text-emerald-400" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-100">Ground Crew — {aeroport}</h1>
+            <span className="workspace-kicker">Ground Crew · En service</span>
+            <h1>Opérations au sol · {aeroport}</h1>
             <p className="text-slate-400 text-sm">{plans.length} vol(s) actif(s)</p>
             <p className="text-emerald-300 text-xs font-semibold mt-0.5">
               {gcOnlineCount} GC en ligne à {aeroport}
@@ -268,12 +275,13 @@ export default function GroundDashboard({
           </div>
         </div>
         {pendingCount > 0 && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-900/30 border border-red-700/50 text-red-300 text-sm font-semibold animate-pulse">
+          <button type="button" onClick={() => setActiveTab('demandes')} className="workspace-action">
             <AlertCircle className="h-4 w-4" />
-            {pendingCount} demande(s) en attente
-          </div>
+            Voir les demandes ({pendingCount})
+          </button>
         )}
-      </div>
+      </header>
+      <GroundQueueSummary aeroport={aeroport} gateQueue={Object.entries(queueByGate).map(([gate, pending]) => ({ gate, pending }))} />
 
       {(liveCompleted > 0 || liveGains > 0) && (
         <div className="rounded-xl border border-amber-800 bg-slate-900 px-4 py-3 text-sm text-slate-200">
@@ -285,7 +293,7 @@ export default function GroundDashboard({
       )}
 
       {/* Onglets */}
-      <div className="flex gap-1 rounded-xl border border-slate-700 bg-slate-900 p-1">
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-700 bg-slate-900 p-1 sm:grid-cols-4">
         {TABS.map(tab => (
           <button
             key={tab}
@@ -295,7 +303,7 @@ export default function GroundDashboard({
             onClick={() => setActiveTab(tab)}
             className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs sm:text-sm font-semibold transition-colors relative ${
               activeTab === tab
-                ? 'bg-emerald-600 text-white'
+                ? 'bg-amber-300 text-slate-950'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >

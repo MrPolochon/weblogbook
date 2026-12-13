@@ -13,12 +13,16 @@ export default function GroundConnexion({ userId: _userId }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [aeroport, setAeroport] = useState('');
+  const [search, setSearch] = useState('');
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const airports = AEROPORTS_VOL_CIVIL.filter(a => normalize(a.code + ' ' + a.nom).includes(normalize(search)));
+  const selected = AEROPORTS_VOL_CIVIL.find(a => a.code === aeroport);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!aeroport) return;
+    if (!selected || loading) return;
 
     setLoading(true);
     setError(null);
@@ -42,68 +46,47 @@ export default function GroundConnexion({ userId: _userId }: Props) {
   }
 
   return (
-    <div className="flex items-center justify-center min-h-[60vh]">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center h-16 w-16 rounded-2xl bg-emerald-900/30 border border-emerald-800/40 mb-4">
-            <Wrench className="h-8 w-8 text-emerald-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-100">Ground Crew</h1>
-          <p className="text-slate-400 text-sm mt-2">
-            Choisissez votre aéroport de service pour commencer
-          </p>
+    <div className="mx-auto max-w-5xl space-y-5">
+      <header className="workspace-hero">
+        <div>
+          <span className="workspace-kicker">Ground Crew · Assistance au sol</span>
+          <h1>Choisissez votre escale</h1>
+          <p>Recherchez un aéroport par nom ou par code, puis confirmez votre prise de service.</p>
         </div>
-
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl border border-slate-700/50 bg-slate-800/30 p-6 space-y-5"
-        >
-          <div>
-            <label htmlFor="aeroport" className="block text-sm font-semibold text-slate-300 mb-2">
-              <MapPin className="inline h-4 w-4 mr-1.5 text-emerald-400" />
-              Aéroport
-            </label>
-            <select
-              id="aeroport"
-              value={aeroport}
-              onChange={(e) => setAeroport(e.target.value)}
-              required
-              className="w-full rounded-xl border border-slate-600/50 bg-slate-900/50 px-3 py-2.5 text-sm text-slate-100 focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-colors"
-            >
-              <option value="">— Sélectionner un aéroport —</option>
-              {AEROPORTS_VOL_CIVIL.map((a) => (
-                <option key={a.code} value={a.code}>
-                  {a.code} – {a.nom}
-                </option>
+        <Wrench size={34} aria-hidden className="hidden text-amber-300 md:block" />
+      </header>
+      <form onSubmit={handleSubmit} className="grid items-start gap-5 lg:grid-cols-[1fr_19rem]">
+        <section className="workspace-station rounded-2xl border border-slate-700 bg-slate-900/70 p-4 sm:p-5">
+          <input type="search" aria-label="Rechercher un aéroport" className="input w-full"
+            placeholder="Nom ou code de l’aéroport" value={search} disabled={loading}
+            onChange={event => { setSearch(event.target.value); setAeroport(''); setError(null); }} />
+          <fieldset disabled={loading}>
+            <legend className="mb-3 text-sm font-semibold text-slate-300" aria-live="polite">
+              {airports.length ? `Aéroports disponibles (${airports.length})` : 'Aucun résultat. Vérifiez le nom ou le code.'}
+            </legend>
+            <div className="grid max-h-[40dvh] gap-2 overflow-auto p-1 sm:grid-cols-2">
+              {airports.map(a => (
+                <label key={a.code}>
+                  <input type="radio" name="aeroport" required checked={aeroport === a.code}
+                    value={a.code} onChange={() => { setAeroport(a.code); setError(null); }} />
+                  <span><strong className="font-mono">{a.code}</strong><span className="block text-xs text-slate-300">{a.nom}</span></span>
+                </label>
               ))}
-            </select>
-          </div>
-
-          {error && (
-            <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={!aeroport || loading}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-700 disabled:text-slate-500 text-white text-sm font-bold py-3 transition-colors"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Connexion…
-              </>
-            ) : (
-              <>
-                <Wrench className="h-4 w-4" />
-                Se mettre en service
-              </>
-            )}
+            </div>
+          </fieldset>
+        </section>
+        <aside className="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+          <h2 className="flex items-center gap-2 font-semibold"><MapPin size={18} className="text-amber-300" />Votre escale</h2>
+          <p aria-live="polite" className="my-4 text-sm text-slate-300">
+            {selected ? `${selected.code} · ${selected.nom}` : 'Sélectionnez un aéroport dans la liste.'}
+          </p>
+          {error && <p role="alert" className="mb-4 text-sm text-red-300">{error}</p>}
+          <button type="submit" disabled={!selected || loading} className="workspace-action w-full">
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+            {loading ? 'Connexion…' : 'Se mettre en service'}
           </button>
-        </form>
-      </div>
+        </aside>
+      </form>
     </div>
   );
 }

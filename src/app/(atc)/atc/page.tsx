@@ -305,6 +305,14 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
   if (!session) {
     return (
       <div className="flex-1 min-h-0 overflow-auto space-y-4 pb-4">
+        <header className="workspace-hero">
+          <div>
+            <span className="workspace-kicker">Contrôle aérien · ATC</span>
+            <h1>Prise de position</h1>
+            <p>Consultez les positions occupées avant de choisir un aéroport et un poste.</p>
+          </div>
+          <Link href="/atc/reservations" className="btn-secondary">Réserver une position</Link>
+        </header>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.7fr)] items-start">
           <div className="rounded-2xl border border-slate-700 bg-[#0b1220] p-5 sm:p-7">
             <div className="flex items-center gap-3 mb-5">
@@ -313,17 +321,13 @@ export default async function AtcPage({ searchParams: searchParamsPromise }: { s
               </div>
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-400/80">Hors service</p>
-                <h1 className="text-xl font-black text-slate-50">Prise de position</h1>
+                <h2 className="text-xl font-bold text-slate-50">Ouvrir la console</h2>
               </div>
             </div>
-            <p className="text-sm text-slate-400 mb-5">
-              Choisissez un aéroport et une position pour ouvrir la console strips.
-            </p>
-            <Link href="/atc/reservations" className="btn-secondary inline-flex mb-4">Réserver une position</Link>
             <SeMettreEnServiceForm accessContext={accessContext} airportOptions={airportOptions} initialAirport={reservation?.airport} initialPosition={reservation?.position} />
           </div>
           <div className="space-y-3">
-            <div className="rounded-2xl border border-slate-700 bg-[#0b1220] p-4 flex gap-3">
+            <div aria-label="Activité du réseau" className="workspace-metrics grid grid-cols-2 gap-3">
               <AtcEnLigneModal
                 totalAtc={totalAtcEnService}
                 sessionsEnService={sessionsEnServiceSafe.map((s) => ({

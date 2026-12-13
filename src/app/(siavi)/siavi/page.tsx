@@ -7,14 +7,47 @@ const cards = [
  {key:'medevac' as const,icon:HeartPulse,color:'rose',title:'Équipage MEDEVAC',subtitle:'Préparer et effectuer une mission',tasks:['Choisir l’avion et préparer les étapes','Piloter avec votre console et le transpondeur','Terminer la mission et remplir le rapport'],pay:'Rémunération par mission',action:'Ouvrir mes missions MEDEVAC',tone:'border-rose-500/35 bg-rose-950/20 text-rose-100',button:'bg-rose-500 text-white hover:bg-rose-400'},
 ];
 export default function SiaviHome() {
- return <div className="siavi-enter space-y-8">
-  <header className="max-w-3xl"><p className="text-xs font-bold uppercase tracking-[.2em] text-slate-400">Centre opérationnel SIAVI</p><h1 className="mt-3 text-3xl font-bold text-white sm:text-4xl">Choisissez votre activité</h1><p className="mt-4 text-base leading-relaxed text-slate-300">Chaque fonction possède sa console et ses commandes. Choisissez un service au sol ou rejoignez votre espace de vol MEDEVAC.</p></header>
-  <div className="grid gap-5 lg:grid-cols-3">{cards.map(({key,icon:Icon,title,subtitle,tasks,pay,action,tone,button},index)=><section key={key} className={`flex flex-col rounded-2xl border p-5 sm:p-6 ${tone}`} aria-labelledby={`service-${key}`}>
-   <div className="flex items-center justify-between"><span className="rounded-xl border border-current/20 bg-slate-950/30 p-3"><Icon className="h-7 w-7"/></span><span className="text-xs font-bold uppercase tracking-widest opacity-70">Espace {index+1}</span></div>
-   <h2 id={`service-${key}`} className="mt-5 text-2xl font-bold">{title}</h2><p className="mt-1 font-medium text-slate-300">{subtitle}</p>
-   <ul className="my-6 space-y-3 text-sm leading-relaxed text-slate-300">{tasks.map(task=><li key={task} className="flex items-start gap-2"><Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0"/><span>{task}</span></li>)}</ul>
-   <div className="mt-auto border-t border-slate-700/70 pt-4"><p className="font-semibold">{pay}</p><p className="mt-1 text-xs text-slate-400">{key==='medevac'?'50 % SIAVI · 50 % à partager avec l’équipage':'+ 50 000 F$ par appel reçu et décroché'}</p><Link href={SIAVI_WORKSPACES[key].href} className={`mt-5 flex min-h-12 items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 ${button}`}>{action}<ArrowRight aria-hidden className="h-4 w-4 shrink-0"/></Link></div>
-  </section>)}</div>
-  <p className="rounded-xl border border-slate-700 bg-slate-900/70 p-4 text-sm leading-relaxed text-slate-300">Vous changez d’activité ? Quittez votre service Pompier ou AFIS avant de démarrer un vol MEDEVAC. Les onglets en haut vous permettent de retrouver chaque espace.</p>
- </div>;
+  return (
+    <div className="siavi-enter space-y-6">
+      <header className="workspace-hero">
+        <div>
+          <span className="workspace-kicker">Centre opérationnel SIAVI</span>
+          <h1>Choisissez votre activité</h1>
+          <p>Quittez votre service Pompier ou AFIS avant de démarrer un vol MEDEVAC.</p>
+        </div>
+        <Link href="/siavi/rapports" className="btn-secondary">Consulter les rapports</Link>
+      </header>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {cards.map(({ key, icon: Icon, title, subtitle, tasks, pay, action, tone, button }) => (
+          <section key={key} className="flex flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/80">
+            <div className={`flex items-center gap-4 border-b p-5 ${tone}`}>
+              <Icon size={32} aria-hidden className="shrink-0" />
+              <div>
+                <h2 className="text-lg font-bold">{title}</h2>
+                <p className="mt-1 text-sm text-slate-300">{subtitle}</p>
+              </div>
+            </div>
+            <ul className="flex-1 space-y-4 p-5 text-sm leading-relaxed text-slate-200">
+              {tasks.map(task => (
+                <li key={task} className="flex gap-3">
+                  <Check size={16} aria-hidden className="mt-1 shrink-0 text-slate-400" />{task}
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-4 border-t border-slate-700/70 p-5">
+              <p className="text-sm font-semibold tabular-nums">{pay}</p>
+              <Link href={SIAVI_WORKSPACES[key].href} className={`flex min-h-12 items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-bold ${button}`}>
+                {action}<ArrowRight size={17} aria-hidden className="shrink-0" />
+              </Link>
+            </div>
+          </section>
+        ))}
+      </div>
+      <nav aria-label="Outils du service" className="workspace-tools">
+        <Link href="/siavi/calendrier">Calendrier</Link>
+        <Link href="/siavi/documents">Documents</Link>
+        <Link href="/siavi/flotte">Flotte MEDEVAC</Link>
+      </nav>
+    </div>
+  );
 }

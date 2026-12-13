@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import SpaceNavHeader from '@/components/SpaceNavHeader';
+import SpaceNavHeader, { SpaceSearch } from '@/components/SpaceNavHeader';
 import {
   BookOpen, BookUser, LayoutDashboard, FileText, User, Users, LogOut, Shield,
   ScrollText, ChevronDown, Plane, Building2, Landmark, Package, Mail, Map, CalendarDays,
@@ -299,7 +299,7 @@ export default function NavBar({
               className="xl:hidden relative inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-sky-500/40 hover:bg-slate-800 transition-colors shrink-0"
             >
               <Menu className="h-4 w-4" />
-              <span>Menu</span>
+              <span className="hidden min-[430px]:inline">Menu</span>
               {totalMobileBadge > 0 && (
                 <span className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                   {totalMobileBadge > 99 ? '99+' : totalMobileBadge}
@@ -412,6 +412,15 @@ export default function NavBar({
 
           {/* ── DROITE : Utilitaires, Messagerie, Notifs, Compte ── */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <SpaceSearch pathname={pathname} items={[
+              ...allSections.flatMap(section => section.items.map(item => ({ ...item, group: section.label }))),
+              { href: '/instruction', label: 'Instruction' },
+              { href: '/carte-atc', label: 'Carte ATC' },
+              { href: '/compte', label: 'Mon compte' },
+              ...(isAdmin ? [{ href: '/admin', label: 'Administration', badge: totalAdminBadge },
+                { href: '/admin/support-bot', label: 'PTFR Assistance · Tickets' }] : []),
+              ...(isIfsa || isAdmin ? [{ href: '/ifsa', label: 'IFSA', badge: signalementsNouveauxCount }] : []),
+            ]} />
             {isAdmin && (
               <div className="hidden xl:block">
                 <AdminSpaceSelector />
@@ -419,7 +428,7 @@ export default function NavBar({
             )}
 
             <div
-              className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 select-none"
+              className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 select-none"
               title="Heure UTC"
             >
               <Clock className="h-3.5 w-3.5 text-sky-400/80 hidden sm:block" />

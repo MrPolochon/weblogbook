@@ -276,7 +276,7 @@ export default function InstructionClient({
       )}
 
       {/* En-tête compact et clair */}
-      <header className="rounded-2xl border border-slate-800/80 bg-slate-900/80 p-4 sm:p-5 shadow-lg">
+      <header className="workspace-banner p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/25 bg-sky-500/10">
@@ -324,7 +324,7 @@ export default function InstructionClient({
         {/* Navigation principale intégrée au header */}
         <nav
           aria-label="Parcours instruction"
-          className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-800/80 pt-3.5"
+          className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-700/80 pt-4 sm:flex sm:flex-wrap"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -340,9 +340,9 @@ export default function InstructionClient({
                 onClick={() => trySetActiveTab(tab.id)}
                 disabled={lockedOut}
                 title={lockedOut ? "Terminez la session en cours avant de changer d'onglet." : undefined}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors ${
+                className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors ${
                   active
-                    ? 'bg-sky-500/15 text-sky-200 border border-sky-500/35 shadow-sm'
+                    ? 'bg-teal-500/15 text-teal-100 border border-teal-400/40'
                     : lockedOut
                       ? 'text-slate-600 cursor-not-allowed opacity-50 border border-transparent'
                       : 'text-slate-400 border border-transparent hover:bg-slate-800/70 hover:text-slate-100'

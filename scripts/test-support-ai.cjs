@@ -43,6 +43,7 @@ function database(handler) {
         chain[method] = (...args) => { q.filters.push([method, ...args]); return chain; };
       }
       chain.select = (columns) => { q.columns = columns; return chain; };
+      chain.insert = (row) => { q.insert = row; return chain; };
       chain.update = (patch) => { q.patch = patch; return chain; };
       chain.limit = (n) => { q.limit = n; return chain; };
       chain.order = () => chain;
@@ -58,6 +59,63 @@ function database(handler) {
 }
 const hasFilter = (q, method, field, value) => q.filters.some((f) => f[0] === method && f[1] === field && f[2] === value);
 const load = loader();
+test('salon par demandeur, référence stable et anciens codes conservés', () => {
+  const { ticketChannelName, ticketOpenerName } = load('src/lib/support/channel-naming.ts');
+  assert.equal(ticketChannelName(' ✈️ Éloïse du 94 ', 'FORVR'), 'ELOISE-DU-94-FORVR');
+  assert.equal(ticketChannelName('Zoé', 'a9h1', 'Vol 15'), 'ZOE-VOL-15-a9h1');
+  assert.equal(ticketOpenerName('⚡', 'Sky'), 'Sky');
+  assert.equal(ticketChannelName('⚡', 'FORVR'), 'MEMBRE-FORVR');
+  assert.equal(ticketChannelName('東京', 'FORVR'), '東京-FORVR');
+  const long = ticketChannelName('a'.repeat(99), 'FORVR', 'b'.repeat(99));
+  assert.ok(long.length <= 100 && long.endsWith('-FORVR'));
+});
+
+test('ouverture Discord simulée, course entre demandes, erreur de lecture et collision de codes', async () => {
+  for (const mode of ['normal', 'collision', 'concurrent', 'unavailable', 'greetingFailed']) {
+    const created = [], deleted = [], sent = [];
+    const db = database(q => {
+      if (q.table !== 'support_tickets') return;
+      if (mode === 'unavailable') return { error: { code: '503' } };
+      if (mode === 'concurrent' && created.length) {
+        return q.insert ? { error: { code: '23505', message: 'idx_support_tickets_open_user' } } : { data: { channel_id: 'other' } };
+      }
+      if (mode === 'collision' && created.length === 1 && q.insert) return { error: { code: '23505', message: 'idx_support_tickets_code' } };
+    });
+    const { openSupportTicket } = loader({
+      '@/lib/supabase/admin': { createAdminClient: () => db },
+      '@/lib/support/bot-auth': { getSupportConfig: () => ({ guild_id: '1', staff_role_id: '2', category_ids: { assistance: '3' } }) },
+      '@/lib/support/discord-api': {
+        discordGetMe: () => ({ id: '4' }),
+        discordCreateTextChannel: args => ({ id: String(created.push(args)) }),
+        discordDeleteChannel: id => deleted.push(id),
+        discordSendMessage: (id, message) => {
+          if (mode === 'greetingFailed') throw Error('offline');
+          sent.push(message);
+        },
+      },
+    })('src/lib/support/open-ticket.ts');
+    const result = await openSupportTicket({ discordUserId: '123', discordUsername: 'André', reason: 'Mon vol @everyone' });
+    if (mode === 'unavailable') {
+      assert.equal(result.status, 503);
+      assert.equal(created.length, 0);
+    } else if (mode === 'concurrent') {
+      assert.equal(result.status, 409);
+      assert.equal(result.channel_id, 'other');
+      assert.deepEqual(deleted, ['1']);
+    } else {
+      assert.ok(result.ok);
+      assert.match(result.short_id, /^[A-Z]{5}$/);
+      assert.equal(created.at(-1).name, 'ANDRE-' + result.short_id);
+      assert.equal(db.calls.at(-1).insert.short_id, result.short_id);
+      assert.deepEqual(deleted, mode === 'collision' ? ['1'] : []);
+      if (mode !== 'greetingFailed') {
+        assert.ok(sent[0].includes(result.short_id));
+        assert.ok(!sent[0].includes('@everyone'));
+      }
+    }
+  }
+});
+
 const conversation = load('src/lib/support/conversation-context.ts');
 const policy = load('src/lib/support/staff-policy.ts');
 const memory = load('src/lib/support/ticket-memory.ts');

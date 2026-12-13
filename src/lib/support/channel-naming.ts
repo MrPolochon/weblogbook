@@ -1,33 +1,24 @@
-import { ticketChannelName, type SupportStatus } from '@/lib/support/motifs';
-
-/**
- * Discord n'accepte que 100 caractères et rabat les majuscules/espaces sur des
- * tirets. Le serveur a beaucoup de pseudos exotiques (« GE | 丂乇ㄥㄚ卂几乇 ») :
- * on décompose en NFKD pour récupérer ce qui est translittérable, puis on ne
- * garde que [a-z0-9-]. Si rien de lisible ne survit, on renvoie une chaîne vide
- * et l'appelant garde le nom de base plutôt que de produire un salon « --- ».
- */
+/** Le nom est destiné à l'affichage. Les autorisations utilisent toujours les ID Discord. */
 export function slugifyChannelLabel(raw: string): string {
   return String(raw || '')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60)
-    .replace(/-+$/g, '');
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .replace(/-+$/, '');
 }
 
-/**
- * Nom stable `ticket-<identifiant court>` et libellé lisible optionnel.
- */
-export function ticketChannelNameWithLabel(
-  status: SupportStatus,
-  shortId: string,
-  label?: string | null
-): string {
-  const base = ticketChannelName(status, shortId);
-  const slug = slugifyChannelLabel(label || '');
-  if (!slug) return base;
-  return `${base}-${slug}`.slice(0, 100).replace(/-+$/g, '');
+export function ticketOpenerName(...candidates: (string | null | undefined)[]): string {
+  return candidates.find(name => name && slugifyChannelLabel(name))?.trim() || 'Membre';
+}
+
+export function ticketChannelName(opener: string | null, shortId: string, label?: string): string {
+  const name = slugifyChannelLabel(opener || '') || 'MEMBRE';
+  const extra = slugifyChannelLabel(label || '');
+  const prefix = extra && extra !== name ? `${name}-${extra}` : name;
+  // Conserver la référence, y compris les anciens codes à quatre caractères.
+  return prefix.slice(0, 99 - shortId.length).replace(/[\uD800-\uDBFF]$/, '').replace(/-+$/, '') + '-' + shortId;
 }

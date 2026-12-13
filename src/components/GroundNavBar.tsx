@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import SpaceNavHeader, { SPACE_NAV_BUTTON } from '@/components/SpaceNavHeader';
+import SpaceNavHeader, { SpaceSearch, SPACE_NAV_BUTTON } from '@/components/SpaceNavHeader';
 import { createClient } from '@/lib/supabase/client';
 import {
   Wrench, LayoutDashboard, LogOut, MessageSquare,
@@ -109,10 +109,15 @@ export default function GroundNavBar({
             <span className="text-sm font-bold text-emerald-200 hidden sm:inline">Ground Crew</span>
           </div>
 
+          <SpaceSearch pathname={pathname} items={[
+            { href: '/ground', label: 'Opérations au sol' },
+            { href: '/ground/calendrier', label: 'Calendrier' },
+            { href: '/ground/messagerie', label: 'Messagerie', badge: messagesNonLusCount },
+          ]} />
           {sessionInfo && <StationComBox aeroport={sessionInfo.aeroport} position="RAMP" />}
 
           <Link
-            href="/ground"
+            href="/ground" aria-label="Opérations au sol" aria-current={pathname === '/ground' ? 'page' : undefined}
             className={cn(linkBase, pathname === '/ground' ? linkActive : linkInactive)}
           >
             <LayoutDashboard className="h-4 w-4 flex-shrink-0" />
@@ -120,7 +125,7 @@ export default function GroundNavBar({
           </Link>
 
           <Link
-            href="/ground/calendrier"
+            href="/ground/calendrier" aria-label="Calendrier" aria-current={pathname === '/ground/calendrier' ? 'page' : undefined}
             className={cn(linkBase, pathname.startsWith('/ground/calendrier') ? linkActive : linkInactive)}
           >
             <CalendarDays className="h-4 w-4 flex-shrink-0" />
@@ -128,7 +133,7 @@ export default function GroundNavBar({
           </Link>
 
           <Link
-            href="/ground/messagerie"
+            href="/ground/messagerie" aria-label="Messagerie" aria-current={pathname === '/ground/messagerie' ? 'page' : undefined}
             className={cn(linkBase, 'relative', pathname.startsWith('/ground/messagerie') ? linkActive : linkInactive)}
           >
             <MessageSquare className="h-4 w-4 flex-shrink-0" />
@@ -162,7 +167,7 @@ export default function GroundNavBar({
           {sessionInfo && (
             <button
               type="button"
-              onClick={handleHorsService}
+              aria-label="Hors service" onClick={handleHorsService}
               disabled={horsServiceLoading}
               className={cn(linkBase, 'border-red-700/50 bg-red-900/20 text-red-300 hover:bg-red-900/40 hover:text-red-200 disabled:opacity-60')}
             >
@@ -177,7 +182,7 @@ export default function GroundNavBar({
           )}
           <button
             type="button"
-            onClick={handleLogout}
+            aria-label="Déconnexion" onClick={handleLogout}
             className={cn(linkBase, 'text-slate-300 hover:bg-slate-700 hover:text-red-400')}
           >
             <LogOut className="h-4 w-4 flex-shrink-0" />
@@ -192,7 +197,7 @@ export default function GroundNavBar({
           type="button"
           onClick={() => setMobileMenuOpen(prev => !prev)}
           className="w-full flex items-center justify-center rounded-lg px-3 py-2 border bg-slate-800/60 text-slate-300 border-slate-700/60"
-          aria-label="Ouvrir le menu"
+          aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'} aria-expanded={mobileMenuOpen}
         >
           <ChevronDown className={cn('h-5 w-5 transition-transform', mobileMenuOpen && 'rotate-180')} />
         </button>

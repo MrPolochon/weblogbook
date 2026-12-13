@@ -99,7 +99,7 @@ Plusieurs rôles peuvent être sélectionnés. La permission Discord Administrat
 est également reconnue. Le bouton Réparer /register ajoute les permissions des
 rôles configurés aux tickets existants.
 
-Les noms par défaut sont désormais `ticket-xxxx`, stables quel que soit l'état.
+Les nouveaux salons prennent le pseudo affiché sur le serveur et un code unique de cinq lettres, par exemple `LUCAS-FORVR`. Discord peut afficher le nom en minuscules. La prise en charge par le staff et le retour à l’IA conservent le nom. Les anciens salons restent accessibles par leur identifiant Discord.
 Le bot confirme auprès du site qu'un salon correspond à un ticket ouvert du
 serveur configuré : le nom ou la catégorie seuls ne donnent jamais accès.
 

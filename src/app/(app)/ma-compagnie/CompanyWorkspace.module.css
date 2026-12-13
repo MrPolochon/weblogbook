@@ -4,7 +4,11 @@
 .navigation { display: flex; flex-wrap: wrap; gap: .3rem; padding: .65rem .9rem; border-top: 1px solid rgb(51 65 85 / .65); background: rgb(2 6 23 / .35); }
 .navLink { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.65rem; padding: .5rem .7rem; border-radius: .45rem; color: #94a3b8; font-size: .825rem; font-weight: 600; white-space: nowrap; transition: background-color .15s, color .15s; }
 .navLink:hover { background: #1e293b; color: #f1f5f9; }
-.navLink[aria-current='page'] { background: rgb(14 165 233 / .13); color: #bae6fd; box-shadow: inset 0 -2px #38bdf8; }
+.navLink[aria-current='page'] { background: var(--accent-wash); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
 .navLink:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
-@media (max-width: 639px) { .navigation { flex-wrap: nowrap; overflow-x: auto; padding: .5rem; } .companySelect { max-width: calc(100vw - 10rem); } }
+@media (max-width: 639px) {
+  .navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .5rem; }
+  .navLink { white-space: normal; padding-inline: .5rem; font-size: .78rem; }
+  .companySelect { max-width: calc(100vw - 10rem); }
+}
 @media print { .navigation { display: none; } }

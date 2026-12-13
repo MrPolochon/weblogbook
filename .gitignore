@@ -57,6 +57,9 @@ radar-capture/output/
 .tools/blender-wheels/
 .tools/blender-python/
 
+# Supabase CLI
+supabase/.temp/
+
 # Python
 __pycache__/
 *.py[cod]

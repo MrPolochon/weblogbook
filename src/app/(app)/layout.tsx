@@ -164,7 +164,7 @@ export default async function AppLayout({
   }
 
   return (
-    <div className="min-h-dvh flex flex-col safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div data-workspace="app" className="min-h-dvh flex flex-col safe-x" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <InactivityLogout />
       <AutoRefresh intervalSeconds={60} pauseRefreshWhenPathStartsWith={['/logbook/depot-plan-vol', '/logbook/nouveau', '/logbook/vol/', '/logbook/plans-vol/']} />
       <AdminModeBg />

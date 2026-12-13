@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Un décor saisonnier ne doit jamais intercepter une action du formulaire. */
+.login-scene[data-halloween-stage] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 :root {
   --foreground: #e6edf7;
   --background: #070b14;

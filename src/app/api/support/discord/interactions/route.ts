@@ -65,7 +65,7 @@ const REASON_MODAL = 'support_ticket_reason';
 const REASON_INPUT = 'reason';
 
 type DiscordUser = { id?: string; username?: string; global_name?: string; discriminator?: string };
-type DiscordMember = { user?: DiscordUser; roles?: string[]; permissions?: string };
+type DiscordMember = { nick?: string | null; user?: DiscordUser; roles?: string[]; permissions?: string };
 type DiscordInteraction = {
   type: number;
   token: string;
@@ -355,11 +355,12 @@ async function finishOpenTicket(interaction: DiscordInteraction) {
     }
     const result = await openSupportTicket({
       discordUserId: String(user.id),
-      discordUsername: usernameOf(user),
+      discordUsername: interaction.member?.nick || usernameOf(user),
+      fallbackUsername: user?.username,
       reason,
     });
     if (result.ok) {
-      await patchOriginal(interaction, `Ticket créé : <#${result.channel_id}>`);
+      await patchOriginal(interaction, `Ticket **${result.short_id}** créé · <#${result.channel_id}>`);
       return;
     }
     if (result.status === 409) {

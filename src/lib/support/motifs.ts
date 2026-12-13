@@ -38,9 +38,6 @@ export const SUPPORT_STATUSES = {
 
 export type SupportStatus = keyof typeof SUPPORT_STATUSES;
 
-export function ticketChannelName(_status: SupportStatus, shortId: string): string {
-  return `ticket-${shortId}`.slice(0, 100);
-}
 
 function normalize(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');

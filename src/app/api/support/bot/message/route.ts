@@ -30,12 +30,10 @@ import {
   isGroundCrewTopic,
   isSiaviRecruitmentTopic,
   isSiaviTopic,
-  ticketChannelName,
   type SupportStatus,
 } from '@/lib/support/motifs';
 import {
   discordDeleteMessage,
-  discordRenameChannel,
   discordSendMessage,
 } from '@/lib/support/discord-api';
 import { createSiteAccountFromDiscord } from '@/lib/auth/create-discord-account';
@@ -281,11 +279,6 @@ export async function POST(req: NextRequest) {
           }
         : {},
     );
-    if (startsTakeover) {
-      try {
-        await discordRenameChannel(channelId, ticketChannelName('staff', ticket.short_id));
-      } catch { /* ignore */ }
-    }
     if (announce) {
       try {
         await discordSendMessage(channelId, STAFF_TAKEOVER_NOTICE);
@@ -902,9 +895,6 @@ export async function POST(req: NextRequest) {
     throw error;
   }
 
-  try {
-    await discordRenameChannel(channelId, ticketChannelName(statut, ticket.short_id));
-  } catch { /* ignore */ }
 
   // Un seul message Discord, assemblé dans cet ordre : reprise éventuelle,
   // contenu utile, puis SOIT le ping staff SOIT la proposition de clôture avec

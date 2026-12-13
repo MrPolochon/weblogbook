@@ -11,6 +11,7 @@ export async function POST(req: NextRequest) {
   const result = await openSupportTicket({
     discordUserId: String(body.discord_user_id || ''),
     discordUsername: String(body.discord_username || ''),
+    fallbackUsername: String(body.fallback_username || ''),
     reason: String(body.reason || ''),
   });
 

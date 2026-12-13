@@ -359,7 +359,7 @@ export default function AllianceClient({ compagniesSansAlliance, pdgCompagnieIds
       )}
 
       {/* === HERO HEADER === */}
-      <header className="card overflow-hidden p-0 border-violet-700/40 transition-shadow hover:shadow-xl hover:shadow-violet-500/10">
+      <header className="card workspace-banner overflow-hidden p-0 border-violet-700/40 transition-shadow hover:shadow-xl hover:shadow-violet-500/10">
         <div className="bg-gradient-to-br from-violet-500/15 via-slate-800/10 to-fuchsia-500/10 p-5 sm:p-6">
           <div className="flex items-start justify-between flex-wrap gap-4">
             <div className="flex items-center gap-4 min-w-0">

@@ -79,9 +79,9 @@ export default async function LogbookPage({ searchParams: searchParamsPromise }:
     <div className="space-y-6">
       <MajorEventBanner />
       {['transmis', 'existant'].includes(registrationNotice) && <p role="status" className="rounded-xl border border-emerald-800/60 bg-emerald-950/20 p-4 text-sm text-emerald-100">{registrationNotice === 'existant' ? 'Ce vol était déjà enregistré dans votre carnet. Aucune nouvelle ligne n’a été créée.' : 'Votre vol est enregistré dans le carnet.'} La validation du staff est une étape distincte : ne transmettez pas de nouveau un vol en attente.</p>}
-      <header className="rounded-xl border border-slate-700 bg-slate-900 p-5 sm:p-6">
+      <header className="workspace-banner p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div><p className="mb-2 text-[10px] font-semibold uppercase tracking-[.18em] text-sky-400">Registre personnel · Aviation civile</p><h1 className="text-2xl font-semibold tracking-tight text-slate-100 sm:text-3xl">Carnet de vol</h1><p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">Consultez votre activité, vérifiez les validations et conservez une trace de chaque vol.</p></div>
+          <div><p className="workspace-kicker">Registre personnel · Aviation civile</p><h1 className="text-2xl font-semibold tracking-tight text-slate-100 sm:text-3xl">Carnet de vol</h1><p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">Consultez votre activité, vérifiez les validations et conservez une trace de chaque vol.</p></div>
           <ExportLogbookButton typesVolDisponibles={typesVolUniques} />
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-700 pt-4">
