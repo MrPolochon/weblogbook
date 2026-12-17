@@ -111,6 +111,8 @@ export function useVhfRadio(participantName: string, observer = false) {
   const observerRef = useRef(observer);
   observerRef.current = observer;
   const [mode, setMode] = useState<RadioMicMode>('muted');
+  const desiredModeRef = useRef<RadioMicMode>('muted');
+  const micDeviceIdRef = useRef<string>('');
   const [transmitting, setTransmitting] = useState(false);
   const [preparingMic, setPreparingMic] = useState(false);
   const [micReady, setMicReady] = useState(false);
@@ -193,6 +195,7 @@ export function useVhfRadio(participantName: string, observer = false) {
 
   const disconnect = useCallback(() => {
     poweredRef.current = false;
+    desiredModeRef.current = 'muted';
     setPowered(false);
     setSelcalAlert(null);
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -213,7 +216,11 @@ export function useVhfRadio(participantName: string, observer = false) {
     }, delay * 1000);
   }, []);
 
-  const setMicMode = useCallback(async (next: RadioMicMode, deviceId = '') => {
+  const setMicMode = useCallback(async (next: RadioMicMode, deviceId = '', preserveDesired = false) => {
+    if (!preserveDesired) {
+      desiredModeRef.current = next;
+      if (deviceId) micDeviceIdRef.current = deviceId;
+    }
     const room = roomRef.current;
     const requestId = ++micRequest.current;
     cancelPendingCapture();
@@ -245,7 +252,6 @@ export function useVhfRadio(participantName: string, observer = false) {
         context = new AudioContext();
         const capture = { context, stream: null as MediaStream | null };
         pendingCaptureRef.current = capture;
-        // Start unlocking audio during the click, but do not delay the permission prompt.
         void context.resume().catch(() => {});
         const captured = await requestRadioMicrophone(deviceId, current);
         stream = captured.stream;
@@ -372,7 +378,7 @@ export function useVhfRadio(participantName: string, observer = false) {
         setConnection(state);
         if (state !== ConnectionState.Connected) {
           soundRef.current?.setReceive(false, 0);
-          void setMicMode('muted');
+          void setMicMode('muted', '', true);
         }
       });
       room.on(RoomEvent.Disconnected, () => {
@@ -409,6 +415,9 @@ export function useVhfRadio(participantName: string, observer = false) {
       setConnection(room.state);
       updateParticipants();
       void room.startAudio().catch(() => setAudioBlocked(true));
+      if (!observer && activeRoom.canPublish && desiredModeRef.current !== 'muted') {
+        void setMicMode(desiredModeRef.current, micDeviceIdRef.current, true);
+      }
     } catch (cause) {
       if (attempt !== generation.current) { if (room) void room.disconnect(); return; }
       cleanup();
