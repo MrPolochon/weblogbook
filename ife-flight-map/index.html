@@ -1,0 +1,427 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>IFE Flight Map</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:dark;--ice:#8feaff;--glass:rgba(3,25,56,.79);--line:1px solid #b9eaff38;--gap:clamp(12px,2.3vw,34px);--rail:54px}
+body{margin:0;overflow:hidden;background:#02112b;color:#f6fbff;font:16px "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:42px;border-radius:12px;padding:0 13px}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ice)}button:hover{background:#badfff22}button.active,.primary{background:#b1efff;color:#01264a}button:disabled{opacity:.45}
+svg{width:21px;height:21px;flex:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:1.75}
+#display,#world,#globe,#sky,#shade{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#sky{background:radial-gradient(ellipse at 50% 80%,#144478,#010b21 80%)}#globe{touch-action:none;cursor:grab}#globe:active{cursor:grabbing}
+#shade{pointer-events:none;background:linear-gradient(#00143870,transparent 22%,transparent 68%,#00102cd9)}
+.glass{background:var(--glass);border:var(--line);box-shadow:0 8px 35px #00153344;backdrop-filter:blur(18px);border-radius:18px}
+#brand,#tag,#timer,#rail,#tools,#camera,#tray,#automode,#renderNote{position:absolute}
+#brand,#tag{top:var(--gap);height:44px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;text-shadow:0 2px 4px #001934}
+#brand{left:var(--gap);letter-spacing:.18em;font-size:16px;font-weight:700}#brand svg{width:24px;height:24px;color:var(--ice);fill:currentColor;stroke:none;transform:rotate(38deg)}
+#tag{right:var(--gap);letter-spacing:.045em}#tag:before{content:'';width:7px;height:7px;border-radius:50%;background:#7afddc;box-shadow:0 0 12px #68ffdc}
+#timer{top:var(--gap);left:50%;transform:translateX(-50%);padding:10px 20px;display:flex;align-items:center;gap:13px;border-radius:40px;white-space:nowrap;font-size:14px;background:#031e46b8}
+#timer b{font-size:19px}#timer svg{width:17px;color:var(--ice)}
+#rail,#tools{top:48%;transform:translateY(-50%);display:flex;flex-direction:column;padding:5px;gap:3px}
+#rail{left:var(--gap)}#tools{right:var(--gap)}
+#rail button,#tools button{width:42px;height:42px;padding:0;position:relative}
+#rail hr,#tools hr{width:65%;border:0;border-top:var(--line);margin:3px auto}
+@media(hover:hover){button[data-tip]:hover:after{content:attr(data-tip);position:absolute;left:115%;color:white;padding:7px 10px;background:#051d37;border-radius:8px;font-size:13px;white-space:nowrap}#tools button[data-tip]:hover:after{left:auto;right:115%}}
+#tray{bottom:var(--gap);left:50%;transform:translateX(-50%);width:min(880px,calc(100% - 2 * var(--gap)));padding:16px 25px;display:grid;align-items:center;grid-template-columns:minmax(235px,1.65fr) repeat(3,1fr);gap:22px}
+small,.label{display:block;text-transform:uppercase;letter-spacing:.135em;color:#abcee6;font-size:11px;font-weight:600}
+.metric{padding-left:20px;border-left:var(--line)}.metric b{display:block;font-size:clamp(17px,1.65vw,23px);margin-top:3px;white-space:nowrap;font-weight:600}
+.airports{display:flex;gap:14px;align-items:center}.airports b{font-size:22px;letter-spacing:.045em}
+.track{flex:1;height:3px;background:#cee8ff45;border-radius:3px;position:relative}.track i{display:block;height:100%;width:var(--percent,0%);background:#8cf1ff}
+.track svg{position:absolute;top:50%;left:var(--percent,0%);transform:translate(-50%,-50%) rotate(90deg);fill:white;stroke:#113c5e;stroke-width:.6;width:23px;height:23px}
+#flt{color:var(--ice);margin-bottom:4px}
+#camera,#automode{bottom:calc(var(--gap) + 99px);left:50%;transform:translateX(-50%);display:flex;gap:3px;padding:4px;white-space:nowrap;font-size:13px}
+#camera button{min-height:34px;border-radius:14px}#automode{bottom:calc(var(--gap) + 102px);align-items:center;gap:11px;padding:9px 16px;border-radius:30px}
+#automode i{width:6px;height:6px;border-radius:100%;background:#ffffff55}#automode i.on{background:var(--ice)}
+#renderNote{bottom:2px;font-size:11px;left:10px}
+:is(#sheet,#weatherSheet),#login,#empty{position:absolute;left:50%;top:49%;transform:translate(-50%,-50%);padding:clamp(18px,3vw,38px);width:min(670px,calc(100% - 180px));max-height:calc(100% - 170px);overflow:auto}
+#login,#empty{width:min(480px,calc(100% - 175px));text-align:center}
+:is(#sheet,#weatherSheet){display:grid;gap:22px;background:#031b3de8;max-height:calc(100% - 152px)}:is(#sheet,#weatherSheet) h1{font-size:clamp(27px,4vw,46px);letter-spacing:-.035em;margin:2px 0;font-weight:600}
+:is(#sheet,#weatherSheet) .airports b{font-size:clamp(24px,3vw,38px)}#infogrid{display:grid;grid-template-columns:repeat(3,1fr);gap:21px 16px;border-block:var(--line);padding:20px 0}
+#infogrid b{display:block;font-size:clamp(18px,2.1vw,25px);font-weight:500;margin-top:4px}
+p,#details{line-height:1.5;color:#c1def4;font-size:14px}#details{margin:0;overflow-wrap:anywhere}
+#settings{position:fixed;z-index:5;right:12px;top:12px;bottom:12px;width:min(440px,calc(100% - 24px));padding:21px 24px;overflow:auto;background:#061c34f7;overscroll-behavior:contain}
+#veil{position:fixed;inset:0;background:#000b1c70;z-index:4}
+h2,h3{font-weight:600;margin:0}h2{font-size:22px}h3{font-size:16px}#settings section,details{padding:16px 0;border-top:var(--line);margin-top:15px}
+#settings p{margin:7px 0}#settings a{color:#88e4ff;overflow-wrap:anywhere}
+summary{cursor:pointer;font-size:14px}input,select,.outline{min-height:43px;background:#102e4b;border:var(--line);border-radius:10px;padding:9px 12px;max-width:100%}
+input{width:100%;min-width:0}input[type=file]{font-size:13px;margin:6px 0}input[type=checkbox]{width:auto;min-height:0;accent-color:var(--ice)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}.row input{flex:1}.row>button{flex-shrink:0}
+#settings .row+.row{margin-top:10px}#pin{text-align:center;letter-spacing:.22em;font-size:21px}#login button{width:100%;margin:13px auto}
+#key{font-size:26px;letter-spacing:.18em;color:var(--ice)}#remote{padding:14px;border:var(--line);border-radius:14px;background:#03132b;margin:12px 0}
+#remote canvas{width:132px;height:132px;display:block;margin:8px auto;image-rendering:pixelated}#urls{font-size:14px;overflow-wrap:anywhere;line-height:1.7}#result,#error,#renderNote{color:#ffd998}
+body[data-idle] #rail,body[data-idle] #tools,body[data-idle] #camera,body[data-idle] #brand,body[data-idle] #tag,body[data-idle] #renderNote,body:is([data-view=info],[data-view=weather]) #tools,body:is([data-view=info],[data-view=weather]) #camera{display:none}
+body[data-idle]{cursor:none}body[data-idle] #globe{cursor:none}body:is([data-view=info],[data-view=weather]) #automode{bottom:var(--gap)}
+#world{transition:filter 1.15s ease}body:is([data-view=info],[data-view=weather]) #world{filter:brightness(.44) saturate(.85)}
+:is(#sheet,#weatherSheet){opacity:0;visibility:hidden;pointer-events:none;transition:opacity .9s ease,visibility 0s .9s}
+body[data-view=info] #sheet,body[data-view=weather] #weatherSheet{visibility:visible;opacity:1;pointer-events:auto;transition:opacity 1.1s ease .15s,visibility 0s}
+body[data-idle] :is(#sheet,#weatherSheet){pointer-events:none}
+#tray,#timer{transition:opacity .65s ease}
+body:is([data-view=info],[data-view=weather]) #tray,body:is([data-view=info],[data-view=weather]) #timer{opacity:0;pointer-events:none}
+@media(min-width:601px) and (min-height:541px) and (max-height:735px){:is(#sheet,#weatherSheet){gap:14px;padding:22px}#infogrid{gap:12px;padding:14px 0}:is(#sheet,#weatherSheet) h1{font-size:32px}}
+@media(max-width:600px) and (max-height:760px){:is(#sheet,#weatherSheet){gap:9px;padding:15px;max-height:calc(100% - 116px)}#infogrid{gap:10px;padding:10px 0}#infogrid b{font-size:17px}#details{font-size:12px}}
+
+@media(max-width:800px){#tray{grid-template-columns:minmax(155px,1.35fr) 1fr 1fr;gap:12px;padding:13px}#tray .metric:last-child{display:none}.metric{padding-left:12px}#timer{font-size:13px;padding:8px 12px;gap:8px}#timer b{font-size:16px}#brand,#tag{font-size:12px;height:37px}#camera{bottom:calc(var(--gap) + 85px)}#camera button{padding:0 9px}#infogrid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){:root{--gap:11px}#brand span,#timer svg,#tag:before{display:none}#tag{font-size:10px;max-width:66px;text-align:right;line-height:1.25}#timer{font-size:11px;gap:7px}#timer b{font-size:14px}
+#rail{flex-direction:row;top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);gap:0}#rail button{width:clamp(37px,11vw,44px)}#rail hr{display:none}#tools{top:42%;right:7px;padding:3px}#tools button{width:36px;min-height:39px;height:39px}
+#tray{bottom:calc(74px + env(safe-area-inset-bottom));grid-template-columns:1fr 1fr;gap:10px 16px;padding:12px 16px}#tray>div:first-child{grid-column:1/-1}.metric{padding:0;border:0}.metric:nth-child(3){text-align:right}.airports b{font-size:18px}small{font-size:10px}
+#camera{bottom:calc(201px + env(safe-area-inset-bottom));font-size:11px;gap:0}#camera button{padding:0 7px;min-height:33px}:is(#sheet,#weatherSheet),#empty,#login{width:calc(100% - 26px);top:47%;max-height:calc(100% - 150px)}:is(#sheet,#weatherSheet){gap:14px}#infogrid{gap:13px}body[data-idle] #tray{bottom:14px}#automode{bottom:143px}#renderNote{display:none}}
+@media(max-height:540px) and (min-width:601px){:root{--gap:9px}#rail,#tools{gap:0;padding:3px;top:50%}#rail button,#tools button{width:35px;min-height:34px;height:34px}#rail hr,#tools hr{display:none}#tray{padding:8px 14px;width:min(740px,calc(100% - 132px));grid-template-columns:1.55fr 1fr 1fr}#tray .metric:last-child{display:none}#tray b{font-size:16px}#tray small{font-size:9px}#camera,#automode{bottom:70px}#camera button{font-size:11px;min-height:25px;padding:0 9px}#timer{padding:6px 13px}#brand,#tag{display:none}:is(#sheet,#weatherSheet){max-height:calc(100% - 64px);gap:8px;padding:14px}:is(#sheet,#weatherSheet) h1{font-size:22px}#infogrid{grid-template-columns:repeat(3,1fr);gap:9px;padding:8px 0}#infogrid b{font-size:16px}:is(#sheet,#weatherSheet) .airports b{font-size:19px}:is(#sheet,#weatherSheet) small{font-size:9px}#details{font-size:12px}#empty,#login{max-height:94%}}
+#modelTag{position:absolute;top:calc(var(--gap) + 42px);right:var(--gap);font-size:12px;color:#d4efff;text-shadow:0 1px 4px #000;max-width:220px;text-align:right;pointer-events:none}
+body[data-idle] #modelTag,body:is([data-view=info],[data-view=weather]) #modelTag{display:none}
+@media(max-width:800px),(max-height:540px){#modelTag{display:none}}
+#credit{position:absolute;bottom:1px;left:50%;transform:translateX(-50%);width:max-content;max-width:98%;padding:1px 7px;background:#001022c9;border-radius:6px;text-align:center;font-size:11px;line-height:14px;color:#e4f3ff}
+#credit a{color:inherit;text-underline-offset:2px}
+#satStatus{color:var(--ice)}#mapSettings label{display:flex;align-items:center;gap:6px;font-size:14px}
+#layer[aria-pressed=true]{background:#184872;color:var(--ice)}
+@media(max-width:810px),(max-height:540px){#credit{top:calc(var(--gap) + 42px);bottom:auto;font-size:10px;line-height:13px}}
+@media(max-width:600px){#credit{width:calc(100% - 20px)}#credit span{display:inline-block}#tools{top:41%}}
+@media(max-width:600px) and (max-height:705px){#tools button{height:32px;min-height:32px}}
+#lightSettings label,#trackSettings label{display:flex;gap:8px;align-items:center;font-size:14px}
+#lightSettings #lightSource,#trackDistance{color:var(--ice)}
+:is(#sheet,#weatherSheet){gap:14px;padding:22px 30px}#infogrid{gap:12px 14px;padding:15px 0}
+#routeLegend{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--gap) + 98px);display:flex;gap:16px;white-space:nowrap;padding:6px 14px;font-size:12px}
+#routeLegend i{display:inline-block;width:16px;height:3px;vertical-align:middle;border-radius:6px;margin-right:6px;background:#25d5ff}
+#routeLegend span+span i{background:#eefaff}
+body:not([data-view=route]) #routeLegend,body[data-idle] #routeLegend{display:none}
+@media(max-width:800px){:is(#sheet,#weatherSheet){gap:8px;padding:17px}#infogrid{grid-template-columns:repeat(3,1fr);gap:12px 7px}#infogrid small{font-size:9px;letter-spacing:.05em}#infogrid b{font-size:16px}#details{font-size:12px}#routeLegend{bottom:calc(var(--gap) + 82px)}}
+@media(max-width:600px){#routeLegend{bottom:calc(201px + env(safe-area-inset-bottom))}:is(#sheet,#weatherSheet){padding:14px}#infogrid b{font-size:clamp(13px,4vw,18px)}#infogrid small{letter-spacing:0}}
+@media(max-height:540px){#routeLegend{display:none}:is(#sheet,#weatherSheet){gap:5px;padding:10px}:is(#sheet,#weatherSheet) h1{display:none}#details{font-size:11px}#infogrid{padding:5px 0;gap:5px}#infogrid b{font-size:15px}}
+#alertBar{position:fixed;z-index:6;top:calc(var(--gap) + 58px);left:50%;transform:translateX(-50%);display:flex;align-items:center;padding:8px 10px 8px 17px;max-width:min(470px,calc(100% - 34px));gap:18px;background:#061d36f7;border-color:#ffd18c80;box-shadow:0 10px 34px #00112266}
+#alertBar b,#alertBar small{display:block}#alertBar small{color:#ffd18c;font-size:11px;margin-bottom:3px}
+#alertBar b{font-size:16px}#alertBar button{background:#ffffff12;color:#fff}
+#alertSettings label{display:flex;gap:8px;align-items:center;font-size:14px;min-height:34px}
+#alertSettings input[type=number]{width:78px}#alertSettings h3{display:flex;gap:8px;align-items:center}
+#alertSettings h3 svg{width:18px;height:18px;stroke:var(--ice);fill:none;stroke-width:1.8}
+#alertHistory{max-height:144px;overflow:auto;font-size:13px;color:#d7ecff;margin-top:9px}
+#alertHistory div{padding:7px 0;border-top:var(--line)}
+#apState,#todState,#ivaoState{color:var(--ice);font-size:13px}
+@media(max-width:810px),(max-height:540px){#alertBar{top:calc(var(--gap) + 70px);width:max-content;gap:9px}#alertBar b{font-size:14px}}
+#alertBar{width:max-content;max-width:min(500px,calc(100% - 16px))}
+#alertBar #dismissAlert{flex-shrink:0;background:#ffd18c;color:#14263a;font-size:14px;font-weight:700}
+#alertBar #dismissAlert:disabled{opacity:.65}
+#ackError,#alarmCount{font-size:12px;color:#ffd18c;display:block}
+@media(max-width:500px){#alertBar{padding:9px;gap:6px}#alertBar #dismissAlert{padding:0 10px}}
+#rail,#camera,#tools,#modelTag,#brand,#tag,#renderNote{transition:opacity .42s ease}
+body[data-clean] :is(#rail,#camera,#tools,#modelTag,#brand,#tag,#renderNote){opacity:0;pointer-events:none}
+body[data-clean] #globe{cursor:none}
+body[data-clean] #tray{bottom:max(var(--gap),env(safe-area-inset-bottom));transition-delay:.34s,0s}
+#tray{transition:bottom .45s ease,opacity .65s ease}
+#weatherSheet{width:min(790px,calc(100% - 180px));padding:clamp(16px,2.3vw,28px);gap:17px;max-height:calc(100% - 124px)}
+#weatherSheet header,#weatherSheet footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#weatherSheet h1{font-size:clamp(24px,3vw,36px);margin:2px 0 0}
+#wxTime{color:var(--ice);text-align:right;font-size:14px}
+#wxGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#wxGrid article{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:4px 10px;padding:12px 16px;border:1px solid #bbe4ff21;background:linear-gradient(125deg,#24497173,#1b3d622e);border-radius:14px}
+#wxGrid .endpoint{border-color:#8feaff50;background:linear-gradient(125deg,#10607c88,#0e3c6db3)}
+#wxGrid small{color:#a6c5e2;font-size:11px;letter-spacing:.08em}
+#wxGrid .endpoint small,#weatherSheet header small,#weatherSheet a{color:var(--ice)}
+#wxGrid b{display:block;font-size:clamp(17px,1.95vw,22px);line-height:1.25;font-weight:600}
+#wxGrid strong{font-weight:500;letter-spacing:-.045em;font-size:clamp(22px,2.5vw,29px)}
+#wxGrid svg{width:39px;height:39px;color:#81dfff;stroke-width:2.2}
+#wxGrid span,#wxGrid em,#weatherSheet footer{font-size:13px;color:#cbe4f9}
+#wxGrid em{font-style:normal;text-align:right;grid-column:2/4}
+#weatherSheet footer{font-size:12px}#wxRetry{min-height:24px;background:#ffffff13;font-size:12px}
+@media(max-width:870px){#weatherSheet{width:calc(100% - 132px);gap:12px}#wxGrid article{padding:10px;gap:4px}#wxGrid svg{width:30px;height:30px}#wxGrid em,#wxGrid span{font-size:12px}}
+@media(max-width:600px){#weatherSheet{width:calc(100% - 22px);padding:13px;top:48%;max-height:calc(100% - 142px)}#wxGrid{gap:7px}
+#wxGrid article{grid-template-columns:auto 1fr;padding:10px;gap:2px 6px}
+#wxGrid article div,#wxGrid em,#wxGrid span{grid-column:1/3;text-align:left}
+#wxGrid strong{font-size:24px}#wxGrid small{font-size:10px}#wxGrid b{font-size:clamp(14px,3.8vw,18px)}
+#weatherSheet footer,#wxTime,#wxRetry{font-size:11px}#wxRetry{padding:0 4px}#weatherSheet h1{font-size:21px}#wxTime{max-width:42%}}
+@media(max-height:540px),(max-width:600px) and (max-height:720px){
+#weatherSheet{padding:10px;gap:6px}#wxGrid{gap:5px}#wxGrid article{padding:5px 9px;gap:1px 4px}#wxGrid b{font-size:14px}#wxGrid svg{height:24px;width:24px}#wxGrid strong{font-size:19px}#wxGrid small,#weatherSheet footer{font-size:10px}#wxGrid em,#wxGrid span{font-size:11px}}
+@media(min-width:601px) and (max-height:540px){#weatherSheet{top:46%;max-height:calc(100% - 55px)}#weatherSheet h1{display:block;font-size:18px}#weatherSheet header div{display:flex;align-items:center;gap:13px;flex-direction:row-reverse}#wxTime{font-size:12px}}
+@media(max-width:600px) and (max-height:620px){#weatherSheet{max-height:calc(100% - 112px)}#wxGrid em{display:none}#weatherSheet header small{display:none}}
+@media(max-height:540px){body:is([data-view=info],[data-view=weather]) #credit{top:1px;bottom:auto;font-size:9px;line-height:12px}}
+@media(max-height:360px) and (min-width:601px){#weatherSheet{padding:7px;gap:4px}#wxGrid article{padding:3px 7px}#weatherSheet footer{font-size:10px}}
+@media(max-width:600px){#weatherSheet footer a{white-space:nowrap}#wxGrid article div{min-width:0;overflow-wrap:anywhere}}
+#watchPanel{padding:12px 0;margin:10px 0;border-block:var(--line)}
+.watchRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0}
+.watchRow div{white-space:nowrap;font-size:13px;color:#c9e4ff}
+#alertSettings .watchRow input[type=number]{width:67px;padding:5px 6px;min-height:33px;text-align:center;color:#fff}
+.watchRow input:disabled{opacity:.85;background:transparent;border-color:transparent}
+#watchOwner{padding:6px 0}#watchId{text-transform:uppercase}#watchOwner #watchSaved:empty{display:none}
+#settings #watchPanel p{font-size:13px;line-height:1.4}
+#watchSaved,#motionStatus,#netStatus,#pilotStatus{color:var(--ice)}
+/* IFE Flight Map */
+:root{--ice:#73f0df;--glass:#061b31dc;--line:1px solid #b6daef32;--muted:#adcadf;--tint:linear-gradient(110deg,#8ef5e2,#70daf6)}
+body{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif}
+.glass{background:linear-gradient(123deg,#102b44ed,#06172ce8);box-shadow:inset 0 1px 0 #d4f7ff0b,0 7px 28px #010a1c4a;backdrop-filter:blur(20px) saturate(1.15)}
+#brand{gap:9px;font-size:19px;letter-spacing:-.035em;font-weight:500}
+#brand b{letter-spacing:.015em;color:var(--ice);font-weight:750}
+#brand svg.mark{transform:none;width:35px;height:35px;fill:none;color:white}
+#tag{font-size:12px;gap:9px;background:#061c32bc;border:var(--line);padding:0 14px;border-radius:50px;min-height:0;height:40px;letter-spacing:.065em}
+#tag i{display:flex;border-left:var(--line);padding-left:10px;margin-left:2px;color:#cceaff}
+#tag svg{width:17px;height:17px}
+#tag:hover,#tag[data-alarm]{border-color:var(--ice)}
+#tag[data-alarm] i{color:#ffd089}
+#tag[data-state=waiting]:before,#tag[data-state=paused]:before{background:#ffd18c;box-shadow:0 0 11px #ffc77397}
+#tag[data-state=demo]:before{background:#86caff;box-shadow:0 0 10px #82c8ff99}
+#modelTag{top:calc(var(--gap) + 48px);font-size:12px;color:#d0e4f0}
+#timer{font-size:14px;gap:11px;letter-spacing:0;padding:10px 18px;border-radius:30px;color:#cce4f5}
+#timer b{font-weight:650;font-size:19px;color:white;letter-spacing:-.02em}
+#timer i{display:flex}#timer svg{color:var(--ice)}
+#rail,#tools{border-radius:22px;padding:6px;gap:4px}
+#rail button,#tools button{border-radius:15px;color:#d4e8f6;transition:background .18s,color .18s}
+#rail button.active,#camera .active,.primary{color:#02293e;background:var(--tint);font-weight:650}
+#tools #layer[aria-pressed=true]{background:#126175a8;color:var(--ice)}
+#camera{border-radius:30px;font-size:13px;font-weight:500;padding:4px;gap:2px}
+#camera button{border-radius:28px}
+#automode{padding:10px 16px}
+#automode i{transition:width .5s}#automode i.on{border-radius:6px;width:16px}
+#tray{border-radius:20px;background:linear-gradient(120deg,#12354deb,#081d35ed 43%,#08192fe8)}
+#tray .track,#sheet .track{background:#91bfd84d;height:3px}
+.track i{background:linear-gradient(90deg,#60d6ff,var(--ice));box-shadow:0 0 10px #4effee55;border-radius:3px}
+.track svg{filter:drop-shadow(0 1px 3px #0a2239)}
+.flightRow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#flt,#progressText{letter-spacing:.12em;margin-bottom:2px}
+#flt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14em}
+#progressText{letter-spacing:.04em;white-space:nowrap;color:#a3cbde}
+[data-no-plan] .track svg{display:none}
+.metric small{display:flex;align-items:center;gap:6px;color:#b6cfe2;letter-spacing:.105em}
+.metric i{display:flex;color:var(--ice)}
+.metric svg{width:15px;height:15px}
+.metric b{letter-spacing:-.015em}
+#sheet,#weatherSheet,#empty,#login{border-radius:24px;background:linear-gradient(140deg,#0c2b44f5,#071b32ed 72%)}
+#sheetTitle>i svg{width:36px;height:36px;transform:rotate(42deg);color:var(--ice)}
+#sheetTitle h1,#weatherSheet h1{font-size:clamp(24px,3vw,36px);font-weight:600}
+#sheet .airports{gap:21px}#sheet .airports b{font-weight:650}
+#infogrid{border-color:#a8cee331}
+#infogrid b{font-weight:600;letter-spacing:-.02em}
+#infogrid small{letter-spacing:.08em}
+#details{color:#a7c1d8;font-size:13px}
+#login{max-width:420px}#login small,#linkTitle{color:var(--ice);margin-bottom:13px}
+#login h2{font-size:28px;letter-spacing:-.04em}#pin{font-size:28px;min-height:62px}
+#alertBar{--alarm:#ffd184;background:#112034f7;border:1px solid #ffc57073;padding:11px 12px 11px 16px;gap:14px;box-shadow:0 10px 45px #02091a7a}
+#alertBar[data-severity=warning]{--alarm:#ff9d92;background:#311c2af7;border-color:#fe918695}
+#alertBar #dismissAlert{background:var(--alarm)}#alertType,#alertBar .alertIcon{color:var(--alarm)}
+#alertBar .alertIcon{display:flex;padding:9px;background:#ffffff10;border-radius:50%}
+#alertBar b{margin-top:3px;display:block}
+#alertBar button:focus-visible{outline-offset:3px}
+#veil{background:#01091775}
+#settings{width:min(462px,calc(100% - 24px));display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:23px;background:linear-gradient(135deg,#0e2942fa,#06182dfa 60%);box-shadow:0 24px 80px #0006}
+#settings:not([hidden]){animation:enterPanel .24s ease-out both}
+#settings:focus{outline:none}
+@keyframes enterPanel{from{opacity:0;transform:translateX(20px)}}
+#setHead{padding:20px 21px 14px;border-bottom:var(--line);flex-shrink:0}
+#setHead h2{font-size:25px;line-height:1.2;letter-spacing:-.03em}
+#address{font-size:11px;letter-spacing:.105em;color:#96b7cf;margin-top:4px}
+#close{width:39px;min-height:39px;padding:0;border:var(--line);border-radius:50%}
+#setNav{display:flex;margin:17px 0 0;gap:3px;background:#02122280;padding:4px;border-radius:15px}
+#setNav button{color:#bad3e8;padding:0 5px;flex:1;min-height:41px;font-size:14px;font-weight:550;gap:6px}
+#setNav button.active{color:#061f35;background:var(--tint)}
+#setNav button.active svg{fill:none}#setNav i{display:flex}#setNav svg{width:17px;height:17px}
+#setBody{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#456781 transparent;overscroll-behavior:contain;padding:0 21px 12px;scroll-padding-top:12px}
+#settings .setPage>section{padding:18px 0;margin:0;border:none;border-bottom:var(--line)}
+#settings h3{font-size:17px;letter-spacing:-.012em}
+#settings p{font-size:13px;color:#acc8df;line-height:1.5}
+#settings p:empty{display:none}
+#settings .outline{font-size:14px;border-color:#7eb8d057;background:#102d47;color:#d4f5ff}
+#settings .outline:hover,#close:hover{border-color:var(--ice)}
+#settings :is(input:not([type=checkbox]),select){background:#04182d;border:var(--line);border-radius:10px;color:#f5faff;font-size:14px}
+#settings :is(input,select):focus-visible,#pin:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+#settings :is(input,select,button):disabled{cursor:default}
+#settings input[type=checkbox]{appearance:none;display:inline-block;width:37px;height:22px;flex:0 0 37px;background:#526578;box-shadow:inset 0 0 0 1px #c6edff30;border-radius:20px;padding:3px;margin:0;cursor:pointer;transition:background .15s}
+#settings input[type=checkbox]:before{content:'';display:block;width:16px;height:16px;border-radius:50%;background:white;transition:transform .18s}
+#settings input[type=checkbox]:checked{background:var(--ice)}
+#settings input[type=checkbox]:checked:before{transform:translateX(15px);background:#043647}
+#settings input[type=checkbox]:disabled{opacity:.48}
+#settings label:has(input[type=checkbox]){cursor:pointer}
+#settings .row{gap:8px}
+#settings :is(#soundStatus,#satStatus,#apState,#motionStatus,#netStatus,#pilotStatus,#watchSaved,#ivaoState,#todState,#lightSource){color:var(--ice)}
+#settings :is(#result,#error){color:#ffd493}
+#settings #key{letter-spacing:.15em;font-size:28px}
+#remote{text-align:center;background:linear-gradient(145deg,#112f4a,#091c32);margin:18px 0 12px;padding:17px}
+#remote canvas{border-radius:12px;width:165px;height:165px;margin:16px auto}
+#urls{display:grid;gap:5px}#urls button{font-size:13px;word-break:break-all}
+#settings #clients{color:var(--ice);margin:14px 0 0}#pairDone{width:100%;border-radius:14px;min-height:46px}
+#source .row>div{display:flex;background:#03172a;border-radius:12px;padding:3px}
+#source button{font-size:14px;padding:0 15px;min-height:34px;border-radius:10px}
+#fileRow{margin-top:14px;font-size:13px;color:var(--muted)}
+#briefFile::file-selector-button{background:#183951;border:0;color:white;border-radius:7px;padding:7px;cursor:pointer}
+#settings details{margin-top:15px;padding:13px 0}
+#settings summary{font-weight:600;font-size:15px;min-height:32px;line-height:32px}
+#settings summary::marker{color:var(--ice)}
+#watchPanel{border-top:0;margin-top:3px;padding-top:4px}
+#watchPanel .watchRow{margin:7px 0}
+#watchPanel .watchRow input[type=number]{min-height:36px}
+#watchOwner{margin-top:12px;padding-top:10px;border-top:var(--line)}
+#settings .rule,#logTitle{border-top:var(--line);padding-top:15px;margin-top:15px}
+#alertHistory:empty:before{content:'Aucune alerte sur cet écran.';color:#98b4cb;font-size:13px}
+#setBody footer{font-size:11px;color:#8caac2;line-height:1.6;text-align:center;padding:17px 0 6px}
+@media(min-width:801px) and (min-height:541px){
+ #tray{width:min(940px,calc(100% - 50px));gap:clamp(12px,1.8vw,27px);grid-template-columns:minmax(210px,1.7fr) repeat(3,1fr);padding:15px 24px}
+ #tray .metric{padding-left:clamp(12px,1.7vw,22px)}
+ #tray .airports b{font-size:clamp(20px,1.94vw,25px)}#tray .metric b{font-size:clamp(18px,1.65vw,23px)}
+ #camera,#automode{bottom:calc(var(--gap) + 105px)}
+}
+@media(max-width:900px){#brand{font-size:16px;gap:6px}#brand svg.mark{width:29px;height:29px}#timer{font-size:13px;padding:8px 13px}#timer b{font-size:16px}#tag{padding:0 10px;font-size:11px}#tag i{padding-left:7px}}
+@media(min-width:601px) and (max-height:540px){#tools,#rail{gap:0;padding:3px}#camera,#automode{bottom:76px}#camera button{font-size:11px}#timer{padding:5px 12px}#sheetTitle>i{display:none}#settings{top:5px;bottom:5px}#setHead{padding:10px 16px 7px}#setNav{margin-top:7px}#setNav button{min-height:32px}#setHead h2{font-size:19px}#address{margin-top:1px;font-size:10px}}
+@media(max-width:600px){
+ #tag{max-width:82px;gap:5px;letter-spacing:.025em;font-size:10px;height:37px;padding:0 9px}#tag i{display:none}
+ #timer{font-size:11px;gap:7px;padding:8px 11px}#timer b{font-size:14px}
+ #tray{grid-template-columns:repeat(3,1fr);gap:8px 6px;padding:11px 14px;bottom:calc(76px + env(safe-area-inset-bottom))}
+ #tray .metric:last-child{display:block;text-align:right}#tray .metric:nth-child(3){text-align:center}
+ #tray .metric i{display:none}#tray .metric small{font-size:clamp(9px,2.6vw,11px);letter-spacing:.045em;display:block}#tray .metric b{font-size:clamp(12px,3.75vw,17px)}
+ #camera{bottom:calc(202px + env(safe-area-inset-bottom));max-width:calc(100% - 16px);gap:0;font-size:clamp(10px,3vw,13px)}
+ #camera button{padding:0 clamp(4px,1.65vw,11px)}
+ #rail{gap:1px;padding:5px}#sheetTitle>i{display:none}#details{font-size:11px}
+ #alertBar{padding:9px 10px;gap:8px}#alertBar .alertIcon{display:none}
+ #settings{width:calc(100% - 12px);inset:6px;border-radius:20px}
+ #setHead{padding:15px 13px 10px}#setBody{padding-inline:14px}#setNav{margin-top:12px}
+ #setNav button{font-size:13px;gap:5px;min-height:42px}
+ #watchPanel label{font-size:13px}#watchPanel .watchRow input[type=number]{width:57px}
+ #settings .row>h3{font-size:16px}#settings #key{font-size:24px}
+}
+@media(max-width:425px){#setNav i{display:none}#setNav button{padding:0 3px}#alertSettings .row>label[for=todRange]{max-width:63%}}
+@media(prefers-reduced-motion:reduce){#settings:not([hidden]){animation:none}#settings input[type=checkbox]:before{transition:none}}
+@media(max-width:600px){
+ #infogrid>div:nth-child(2) small{font-size:0}
+ #infogrid>div:nth-child(2) small:after{content:'Distance';font-size:9px}
+ #rail{transition:opacity .2s ease .25s}body[data-clean] #rail{transition-delay:0s}
+ #camera button{min-height:36px}
+}
+@media(max-height:540px) and (min-width:601px){#sheet .airports b{font-size:18px}#sheetTitle{display:block}}
+@media(max-width:355px){#setBody{padding-inline:11px}#settings #key{font-size:20px}#watchPanel label{font-size:12px}#settings .watchRow{gap:4px}}
+body[data-view=hud] :is(#modelTag,#timer,#tray,#renderNote){opacity:0;pointer-events:none}
+body[data-view=hud] #automode{bottom:var(--gap);font-size:12px;padding:7px 14px}
+body[data-view=hud] #shade{background:none}
+body[data-view=hud] #globe{cursor:default}
+body[data-view=hud][data-idle] #globe,body[data-view=hud][data-clean] #globe{cursor:none}
+body[data-view=hud] #credit{bottom:1px;top:auto;font-size:9px}
+body[data-view=hud] #rail{background:#061922ca}
+@media(min-width:601px) and (max-height:640px){#rail{gap:1px;padding:4px}#rail button{height:37px;min-height:37px;width:37px}#rail hr{display:none}}
+@media(max-width:600px){#rail button{width:clamp(34px,11vw,44px)}body[data-view=hud] #automode{bottom:calc(36px + env(safe-area-inset-bottom))}}
+@media(max-height:540px) and (min-width:601px){body[data-view=hud] #automode{display:none}#rail button{height:clamp(29px,10vh,36px);min-height:0}}
+#settings #preloadStatus{font-size:12px;color:#a3cae1;margin:5px 0 13px}#mapSettings>label{min-height:36px}
+</style>
+<div id="display">
+<div id="world"><canvas id="sky"></canvas><canvas id="globe" aria-label="Globe interactif, glisser pour naviguer et pincer pour zoomer"></canvas><div id="shade"></div></div>
+<div id="brand"><svg class="mark" viewBox="0 0 44 44" aria-hidden="true"><path d="M39 18a17.5 17.5 0 1 1-13-13" stroke="#63eddf" stroke-width="2.6" stroke-linecap="round" fill="none"/><path fill="currentColor" stroke="none" d="M35 6c1.9-1.4 3.8-1.1 2.8 1.4-.6 1.5-4.9 6.6-8.6 10.2l2.3 13-2.2 2.1-6.1-10.3-7.1 5.8.1 4-1.5 1.3-2.6-4.7-4.5-2.6 1.4-1.6 4.2.1 5.8-7.1-10.5-6.1 2.5-2.1 13 2.2Z"/></svg><span class="word"><b>IFE</b> Flight Map</span></div>
+<section class="glass" id="login" hidden><small>IFE Flight Map · ÉCRAN DISTANT</small><h2>Rejoindre le vol</h2><p>Entre le code à six chiffres affiché sur le PC.</p><input id="pin" aria-label="Code à six chiffres" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="join" class="primary">Rejoindre</button><div id="error" role="status"></div></section>
+<div id="screen" hidden>
+<div id="alertBar" class="glass" hidden><i data-icon="bell" class="alertIcon"></i><div role="alert"><small id="alertType"></small><b id="alertMessage"></b><span id="alarmCount"></span><span id="ackError"></span><button class="outline" id="allowAudio" hidden>Activer le son</button></div><button id="dismissAlert" aria-label="Acquitter sur tous les écrans">Acquitter</button></div>
+<button id="tag" aria-label="Ouvrir les alertes de vol" title="Alertes de vol"><span id="linkLabel"></span><i data-icon="bell"></i></button><span id="modelTag"></span>
+<div id="timer" class="glass"><i data-icon="clock"></i><span id="timeLabel">Temps restant</span><b id="timeLeft">—</b></div>
+<nav id="rail" class="glass">
+<button id="focus" data-icon="focus" data-tip="Retrouver l’avion"></button>
+<button id="hudBtn" data-icon="hud" data-tip="HUD cockpit · H" aria-keyshortcuts="H"></button>
+<button id="routeBtn" data-icon="route" data-tip="Route complète"></button>
+<button id="info" data-icon="info" data-tip="Informations du vol"></button>
+<button id="weatherBtn" data-icon="weather" data-tip="Météo du trajet"></button>
+<hr><button id="play" data-icon="play" data-tip="Lancer la veille"></button>
+<button id="full" data-icon="full" data-tip="Plein écran"></button>
+<button id="gear" data-icon="settings" data-tip="Connexion et réglages"></button></nav>
+<div id="tools" class="glass">
+<button id="in" data-icon="plus" data-tip="Zoom avant"></button>
+<button id="out" data-icon="minus" data-tip="Zoom arrière"></button>
+<button id="north" data-icon="north" data-tip="Nord en haut"></button>
+<button id="layer" data-icon="layers" data-tip="Carte satellite" aria-pressed="true"></button></div>
+<div class="glass" id="camera"><button id="chase">Suivi</button><button id="orbit">Orbite</button><button id="top">Dessus</button><button id="side">Profil</button><button id="front">Avant</button><button id="belly">Dessous</button></div>
+<div class="glass" id="automode" hidden><span id="sequence"></span><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div id="tray" class="glass"><div><div class="flightRow"><small id="flt"></small><small id="progressText"></small></div><div class="airports"><b id="from">—</b><div class="track"><i></i><svg viewBox="0 0 24 24"><use href="#jetShape"/></svg></div><b id="to">—</b></div></div>
+<div class="metric"><small><i data-icon="altitude"></i>Altitude</small><b id="alt"></b></div><div class="metric"><small><i data-icon="speed"></i>Vitesse sol</small><b id="speed"></b></div><div class="metric"><small><i data-icon="route"></i>À parcourir</small><b id="remain"></b></div></div>
+<section id="sheet" class="glass" hidden>
+<div class="flightRow" id="sheetTitle"><div><small id="ident"></small><h1>Votre vol</h1></div><i data-icon="jet"></i></div><div class="airports"><b id="orig"></b><div class="track"><i></i><svg viewBox="0 0 24 24"><use href="#jetShape"/></svg></div><b id="dest"></b></div>
+<div id="infogrid"></div><p id="details"></p></section>
+<section id="weatherSheet" aria-labelledby="wxTitle" class="glass" hidden>
+<header><div><small>Météo réelle</small><h1 id="wxTitle">Météo du trajet</h1></div><span id="wxTime" aria-live="polite"></span></header>
+<div id="wxGrid"></div>
+<footer><span>Distances depuis l’avion</span><button id="wxRetry" hidden>Réessayer</button><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo ↗</a></footer>
+</section>
+<section id="empty" hidden class="glass"><small id="linkTitle">CONNEXION À MSFS</small><p id="advice"></p><details><summary>Diagnostic SimConnect</summary><p id="debug"></p></details></section>
+<div id="routeLegend" class="glass" hidden><span><i></i>Trace</span><span><i></i>Destination</span></div>
+<div id="renderNote"></div>
+<div id="credit" hidden><a href="https://cloudless.eox.at/" target="_blank" rel="noreferrer">EOxCloudless</a> by <a href="https://eox.at/" target="_blank" rel="noreferrer">EOX IT Services GmbH</a> <span>(Contains modified Copernicus Sentinel data 2025)</span> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA</a></div>
+</div></div>
+<div id="veil" hidden></div>
+<aside id="settings" class="glass" tabindex="-1" hidden aria-label="Réglages">
+<header id="setHead"><div class="row"><div><h2>Réglages</h2><small id="address"></small></div><button data-icon="close" id="close" aria-label="Fermer"></button></div>
+<nav id="setNav" aria-label="Rubriques de réglages">
+<button data-page="flight"><i data-icon="jet"></i>Vol</button>
+<button data-page="map"><i data-icon="layers"></i>Carte</button>
+<button data-page="alarms"><i data-icon="bell"></i>Alertes</button>
+<button data-page="pair" id="pairTab" hidden><i data-icon="devices"></i>Écrans</button>
+</nav></header>
+<div id="setBody">
+<div id="page-flight" class="setPage">
+<section id="source"><div class="row"><h3>Source du vol</h3><div><button id="live">MSFS</button><button id="demo">Démo</button></div></div></section>
+<section id="importer"><h3>SimBrief</h3><p>Charge le dernier plan de vol avec ton Pilot ID.</p><div class="row"><input id="pilot" aria-label="Pilot ID SimBrief" placeholder="Pilot ID" inputmode="numeric" maxlength="12"><button class="primary" id="load">Importer</button></div><p id="result" role="status"></p>
+<div id="fileRow"><label>Fichier JSON ou XML<input id="briefFile" type="file" accept=".json,.xml"></label><a id="direct" hidden target="_blank" rel="noreferrer">Ouvrir sur SimBrief</a></div></section>
+<section><div class="row"><h3>Veille automatique</h3><select id="delay" aria-label="Délai avant la veille"><option value="0">Désactivée</option><option value="15">15 secondes</option><option value="30">30 secondes</option><option selected value="45">45 secondes</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></div>
+<p>HUD cockpit (18 s) → Orbite à 360° → Vue de dessus → Route → Vol → Météo</p><div class="row"><button class="outline" id="preview">Tester la veille</button></div>
+<p>Touche l’écran pour garder la vue en cours. Glisse pour explorer. Pince ou utilise la molette pour zoomer. Chaque écran garde sa propre vue.</p></section>
+<section><div class="row"><h3>Avion 3D</h3><button id="scanFleet" class="outline" hidden>Relancer la recherche</button></div>
+<p id="fleetStatus" role="status">Recherche sur le PC…</p><p id="modelState">En attente du vol</p>
+<div class="row" id="at46Row" hidden><label for="paintAt46">Livrée de l’AT46</label><select id="paintAt46"><option value="auto">Automatique</option><option value="amelia">Amelia · F-HLIA</option></select></div>
+<p id="at46Help" hidden>Adaptation IFE pour l’ATR 42-600. Ce choix s’applique à tous les écrans jusqu’à la fermeture de l’application.</p>
+<p>IFE cherche d’abord la livrée dans FSLTL, puis dans IVAO MTL. Importe ton plan SimBrief pour préciser le type et la compagnie.</p></section>
+</div>
+<div id="page-map" class="setPage" hidden>
+<section id="mapSettings"><div class="row"><h3>Carte satellite</h3><label><input type="checkbox" id="sat" checked> Sentinel-2</label></div>
+<p id="satStatus" role="status">Chargement de la carte…</p>
+<label><input type="checkbox" id="preload" checked> Précharger la carte</label>
+<p id="preloadStatus"></p><div class="row"><label><input type="checkbox" id="towns" checked> Villes et îles</label><button class="outline" id="retrySat">Réessayer</button></div>
+<p>La carte prépare les détails autour de l’avion et les prochaines vues. Désactive le préchargement pour limiter les téléchargements. Images fournies par <a href="https://maps.eox.at/" rel="noreferrer" target="_blank">EOX::Maps</a>. Mosaïque 2025, usage non commercial. Sans Internet, IFE Flight Map garde sa carte intégrée.</p></section>
+<section id="lightSettings"><div class="row"><h3>Jour et nuit</h3><select id="sunMode" aria-label="Éclairage du globe"><option value="auto">Heure du vol</option><option value="day">Toujours jour</option><option value="night">Toujours nuit</option></select></div>
+<p><span id="clockSource"></span> · <span id="skyPhase"></span></p>
+<label><input type="checkbox" id="cityLights" checked> Lumières des villes</label>
+<p id="lightSource">Éclairage simulé</p><p>Avec le satellite, les lumières proviennent de <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/" rel="noreferrer" target="_blank">NASA Earth Observatory</a> quand l’image est disponible.</p></section>
+<section id="trackSettings"><div class="row"><h3>Trajet enregistré</h3><b id="trackDistance">—</b></div>
+<div class="row"><label for="routeStyle">Tracé sur le globe</label><select id="routeStyle"><option value="classic">Bande classique</option><option value="gps">Trace GPS</option><option value="none">Masquer le trajet passé</option></select></div>
+<p id="trackHelp"></p>
+<button class="outline" id="newTrack" hidden>Recommencer le tracé</button></section>
+</div>
+<div id="page-alarms" class="setPage" hidden>
+<section id="alertSettings">
+<div class="row"><h3><svg viewBox="0 0 24 24"><path d="M5 16v-6a7 7 0 0 1 14 0v6l2 2H3zM10 21h4"/></svg>Alertes de vol</h3><b id="apState">AP · —</b></div>
+<label><input type="checkbox" id="signals" checked>Bannières et historique sur cet écran</label>
+<div class="row"><label><input type="checkbox" id="chime" autocomplete="off" checked>Son des alertes</label><button id="testAlert" class="outline">Activer et tester</button></div>
+<p id="soundStatus" role="status">Son activé sur cet écran.</p><p>Acquitte sur le PC ou sur un écran connecté.</p>
+<details open><summary>Surveillance et rappels</summary>
+<p>Le témoin AP indique uniquement l’état du pilote automatique.</p>
+<div id="watchPanel">
+<div class="watchRow"><small>Sur cet écran</small><small>Délai PC</small></div>
+<div class="watchRow"><label><input type="checkbox" id="pauseAlert" checked>Pause du simulateur</label><div><input id="wait_pause" type="number" min="5" max="900" step="1" value="60" aria-label="Délai en secondes · Pause du simulateur" disabled> s</div></div>
+<div class="watchRow"><label><input type="checkbox" id="motionAlert" checked>Avion immobile en vol</label><div><input id="wait_stationary" type="number" min="5" max="900" step="1" value="30" aria-label="Délai en secondes · Avion immobile en vol" disabled> s</div></div>
+<div class="watchRow"><label><input type="checkbox" id="staleAlert" checked>Perte de données MSFS</label><div><input id="wait_stale" type="number" min="5" max="900" step="1" value="30" aria-label="Délai en secondes · Perte de données MSFS" disabled> s</div></div>
+<div class="watchRow"><label><input type="checkbox" id="internetAlert" checked>Coupure Internet du PC</label><div><input id="wait_internet" type="number" min="5" max="900" step="1" value="30" aria-label="Délai en secondes · Coupure Internet du PC" disabled> s</div></div>
+<div class="watchRow"><label><input type="checkbox" id="ivaoLostAlert" checked>Déconnexion IVAO</label><div><input id="wait_ivao" type="number" min="30" max="900" step="1" value="60" aria-label="Délai en secondes · Déconnexion IVAO" disabled> s</div></div>
+<div id="watchOwner" hidden>
+<label for="watchId">Ton indicatif IVAO dans Pilot UI</label>
+<div class="row"><input id="watchId" maxlength="16" placeholder="Ex. THT8" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="saveWatch" class="primary">Appliquer</button></div>
+<p>Les délais s’appliquent à tous les écrans. Laisse l’indicatif vide pour arrêter le suivi IVAO. Saisis-le à chaque session.</p>
+<p id="watchSaved" role="status"></p></div>
+<p id="motionStatus"></p><p id="netStatus"></p><p id="pilotStatus"></p>
+</div>
+<label><input type="checkbox" id="faultAlert" checked>Alertes de bord transmises par MSFS</label>
+<p id="systemsState"></p>
+<div class="rule"></div><label><input type="checkbox" id="todAlert" checked>Rappel de descente</label>
+<div class="row"><label for="todLead">Avant le TOD SimBrief</label><select id="todLead"><option value="2">2 min</option><option value="5" selected>5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
+<div class="row"><label for="todRange">Sans TOD, à combien de NM de l’arrivée ?</label><input type="number" inputmode="numeric" id="todRange" min="1" max="500" value="120"></div>
+<p id="todState"></p>
+<div class="rule"></div><h3>Point de route</h3>
+<div id="wpEditor" hidden>
+<div class="row"><label for="wpPick">Point SimBrief</label><select id="wpPick" style="max-width:100%"><option value="-1">Saisie libre</option></select></div>
+<div class="row" id="wpManual"><label for="wpIdent">Identifiant GPS</label><input id="wpIdent" maxlength="15" placeholder="Ex. MERLU" autocomplete="off" spellcheck="false" style="text-transform:uppercase;min-width:90px;max-width:175px"></div>
+<div class="row"><label for="wpMode">Déclenchement</label><select id="wpMode"><option value="next">Prochain point GPS</option><option value="near">À l’approche</option></select></div>
+<div class="row" id="wpRangeRow" hidden><label for="wpRange">Distance (NM)</label><input type="number" inputmode="numeric" id="wpRange" min="1" max="500" step="1" value="15"></div>
+<p id="wpHelp"></p>
+<div class="row"><button id="wpAlert" class="primary">Activer le rappel</button><button class="outline" id="wpOff" hidden>Désactiver</button></div>
+<p role="status" id="wpError"></p>
+</div>
+<p id="wpState" style="color:var(--ice)"></p>
+<p>Distances directes et temps estimé à la vitesse sol. Le rappel ne suit pas le calcul du FMS.</p>
+<div class="rule"></div><label id="ivaoOwner" hidden><input type="checkbox" id="ivaoSwitch">Relayer les notifications IVAO</label>
+<p id="ivaoState"></p>
+<p id="ivaoHelp" hidden>Si le journal est verrouillé, active « Activer l’icône d’alerte » dans Pilot UI, puis laisse Pilot UI en arrière-plan. Un clignotement peut signaler un message privé ou une demande de contact. Vérifie Pilot UI pour connaître la fréquence.</p>
+</details>
+<h3 id="logTitle">Historique</h3><div id="alertHistory" aria-label="Dernières alertes"></div>
+</section>
+</div>
+<div id="page-pair" class="setPage" hidden><div id="remote" hidden><div class="row"><h3>Code de connexion</h3><b id="key"></b></div><p>Sur le même Wi-Fi, scanne le QR code et saisis les six chiffres.</p><canvas id="qr" width="198" height="198"></canvas><p>Ou ouvre cette adresse sur ton écran distant.</p><div id="urls"></div><p id="clients"></p></div>
+<button class="primary" id="pairDone">Afficher le vol</button></div>
+<footer>IFE Flight Map 1.7.2 · Natural Earth<br>Distance restante estimée en ligne directe</footer>
+</div>
+</aside>
+<svg width="0" height="0" style="position:absolute;width:0;height:0"><defs><path id="jetShape" d="M11 3Q12 -1 13 3L14 9L22 14V16L14 14L13 20L16 22V23L12 22L8 23V22L11 20L10 14L2 16V14L10 9Z"/></defs></svg>
+<script src="/land.js"></script><script src="/aircraft.js"></script><script src="/app.js"></script></html>

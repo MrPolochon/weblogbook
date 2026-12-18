@@ -1,0 +1,30 @@
+const check=(v,k)=>{if(!v)throw Error(k)}
+check($('brand').textContent.includes('IFE Flight Map'),'brand')
+check($('progressText').textContent.endsWith('%'),'progress')
+$('gear').click()
+check(!$('settings').hidden&&$('pairTab').hidden&&settingsPage==='flight','remote')
+const choosePage=name=>tabs.find(tab=>tab.dataset.page===name).click()
+choosePage('map')
+check(!$('page-map').hidden&&$('page-flight').hidden,'tabs')
+$('towns').click()
+const savedChoice=$('towns').checked
+choosePage('alarms');choosePage('map')
+check($('towns').checked===savedChoice,'switch')
+$('towns').click()
+$('close').click()
+$('tag').click()
+check(!$('settings').hidden&&settingsPage==='alarms','quick access')
+$('veil').click()
+check($('settings').hidden,'backdrop click')
+owner=host=true
+$('pairTab').hidden=$('remote').hidden=false
+drawQR('http://192.168.1.1:48741/')
+panel(true,'pair')
+check(!$('page-pair').hidden&&$('qr').width>0,'QR')
+$('pairDone').click()
+check($('settings').hidden,'back to view')
+localAlarm('warning')
+check(!$('alertBar').hidden&&$('alertBar').dataset.severity==='warning','warning')
+$('dismissAlert').click()
+check($('alertBar').hidden,'ack')
+document.title='PASS interface'

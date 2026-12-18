@@ -1,0 +1,126 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IFE Flight Map</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;color:#f4fbff;background:radial-gradient(ellipse at 83% 46%,#124570 0,#071e39 43%,#040e20 78%);font:16px "Segoe UI",sans-serif;user-select:none}
+main{position:relative;min-height:100vh;display:flex;align-items:center;padding:0 6.4vw;background:linear-gradient(90deg,#040e20b0 15%,transparent 59%)}
+article{width:clamp(300px,36vw,510px);animation:open .55s ease both}
+@keyframes open{from{opacity:0;transform:translateY(10px)}}
+header,footer{position:absolute;left:6.4vw;display:flex;align-items:center;gap:11px}
+header{top:5.5vh;font-weight:500;font-size:clamp(19px,1.8vw,26px);letter-spacing:-.04em}
+header b{font-weight:750;color:#79f2e5;letter-spacing:.025em}header svg{width:40px;height:40px}
+footer{bottom:5.5vh;color:#90adc5;font-size:12px;font-weight:500;letter-spacing:.05em}
+footer i{height:12px;width:1px;background:#3d5369}
+h1{font-size:clamp(33px,3.7vw,56px);font-weight:600;letter-spacing:-.046em;line-height:1.12;margin:0 0 13px}
+p{color:#adcadc;margin:0 0 clamp(20px,4vh,38px);font-size:clamp(14px,1.24vw,18px);line-height:1.45}
+button{font:inherit;cursor:pointer;display:flex;align-items:center;text-align:left;gap:16px;color:inherit;width:100%;border:1px solid #38516a;padding:clamp(15px,2.5vh,23px) 20px;border-radius:17px;background:linear-gradient(110deg,#12304c,#102640);margin:13px 0;transition:transform .23s,filter .23s}
+button:focus-visible{outline:3px solid white;outline-offset:4px}
+button:hover{transform:translateX(4px);filter:brightness(1.13)}
+button:active{transform:scale(.98)}
+#host{background:linear-gradient(108deg,#82f2df,#6fdcf5);color:#04223c;border-color:transparent;box-shadow:0 6px 28px #32c9da19}
+button svg{width:29px;height:29px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+button span{flex:1}button b{font-size:19px;font-weight:650;letter-spacing:-.02em}
+button small{display:block;color:#b4cee4;margin-top:3px;font-size:14px}
+#host small{color:#103f55}button .arr{width:19px}#solo>svg:first-child{color:#83e9f3}
+#demo{background:none;width:auto;color:#c0d8ef;border:0;font-size:15px;gap:10px;padding:8px 0;margin:17px 0 0}
+#demo:hover{color:white}#demo svg{width:23px;color:#7aece4}
+canvas{position:fixed;inset:0;pointer-events:none}
+@media(max-height:600px){header{top:4vh}footer{bottom:4vh}header svg{width:32px;height:32px}p{margin-bottom:13px}button{padding:12px 16px;margin:9px 0}#demo{margin:4px 0 0}}
+@media(max-width:870px){button{gap:10px}button small{font-size:13px}}
+@media(prefers-reduced-motion:reduce){article{animation:none}}
+</style>
+<canvas id="map" aria-hidden="true"></canvas>
+<main><header><svg class="mark" viewBox="0 0 44 44" aria-hidden="true"><path d="M39 18a17.5 17.5 0 1 1-13-13" stroke="#63eddf" stroke-width="2.6" stroke-linecap="round" fill="none"/><path fill="currentColor" stroke="none" d="M35 6c1.9-1.4 3.8-1.1 2.8 1.4-.6 1.5-4.9 6.6-8.6 10.2l2.3 13-2.2 2.1-6.1-10.3-7.1 5.8.1 4-1.5 1.3-2.6-4.7-4.5-2.6 1.4-1.6 4.2.1 5.8-7.1-10.5-6.1 2.5-2.1 13 2.2Z"/></svg><span class="word"><b>IFE</b> Flight Map</span></header>
+<article>
+<h1>Carte de vol</h1>
+<p>Choisis où suivre ton vol en temps réel.</p>
+<button id="host"><svg viewBox="0 0 28 28"><rect x="2" y="4" width="20" height="15" rx="2"/><path d="M12 19v4m-5 0h9"/><rect x="17" y="10" width="9" height="15" rx="2" fill="#81dffa"/><path d="M21 22h1"/></svg><span><b>Host</b><small>PC, téléphone et tablette en Wi-Fi</small></span><svg class="arr" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+<button id="solo"><svg viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="16" rx="2"/><path d="M14 20v4m-6 0h12"/></svg><span><b>Solo</b><small>Sur ce PC uniquement</small></span><svg class="arr" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+<button id="demo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>Découvrir le vol de démonstration</button>
+</article>
+<footer>Microsoft Flight Simulator 2024<i></i>v1.7.2</footer></main>
+<script>
+/*COAST*/
+for(const id of ['solo','host','demo'])document.getElementById(id).onclick=()=>window.chrome?.webview?.postMessage(id)
+const canvas=document.getElementById('map'),g=canvas.getContext('2d')
+const rad=Math.PI/180,{sin,cos}=Math
+function draw(){
+ const w=innerWidth,h=innerHeight,d=Math.min(devicePixelRatio,2)
+ canvas.width=w*d;canvas.height=h*d;g.scale(d,d)
+ const r=Math.min(w*.332,h*.46),cx=w*.798,cy=h*.5
+ let seed=618
+ function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+ for(let i=0;i<400;i++){
+  g.fillStyle='rgba(158,216,255,'+(.05+random()*.55)+')'
+  const z=random()*1.65
+  g.fillRect((.43+.57*random())*w,random()*h,z,z)
+ }
+ function point(lon,lat){
+  let a=(lon+128)*rad,b=lat*rad,c=11*rad
+  return [cx+r*cos(b)*sin(a),cy-r*(cos(c)*sin(b)-sin(c)*cos(b)*cos(a)),sin(c)*sin(b)+cos(c)*cos(b)*cos(a)]
+ }
+ function dot(x,y,k,color){g.beginPath();g.arc(x,y,k,0,Math.PI*2);g.fillStyle=color;g.fill()}
+ for(let j=0;j<3;j++){
+  g.beginPath();g.arc(cx,cy,r*(1.044+j*.084),0,Math.PI*2);g.lineWidth=.85;g.strokeStyle=['#7adff040','#7adff023','#7adff014'][j];g.stroke()
+ }
+ g.shadowBlur=52;g.shadowColor='#279fffab';dot(cx,cy,r,'#12355b');g.shadowBlur=0
+ g.save();g.clip()
+ const sea=g.createRadialGradient(cx-r*.45,cy+r*.27,r*.04,cx,cy,r)
+ sea.addColorStop(0,'#0b467a');sea.addColorStop(.8,'#082343');sea.addColorStop(1,'#156389');g.fillStyle=sea;g.fillRect(cx-r,cy-r,r*2,r*2)
+ for(const path of coastlines){
+  g.beginPath();let first=true
+  for(let i=0;i<path.length;i+=2){
+   const [x,y,v]=point(path[i]/100,path[i+1]/100)
+   if(v<=0)continue
+   if(first){g.moveTo(x,y);first=false}else g.lineTo(x,y)
+  }
+  g.closePath();g.fillStyle='#176478';g.fill();g.strokeStyle='#81e8da80';g.lineWidth=.8;g.stroke()
+ }
+ function grid(fn,from,to){
+  g.beginPath();let seen=false
+  for(let k=from;k<=to;k+=2){
+   const [x,y,v]=fn(k)
+   if(v<=0){seen=false;continue}
+   if(seen)g.lineTo(x,y);else g.moveTo(x,y)
+   seen=true
+  }
+  g.strokeStyle='#97e7ff22';g.lineWidth=.7;g.stroke()
+ }
+ for(let j=-180;j<180;j+=15)grid(k=>point(j,k),-90,90)
+ for(let j=-75;j<=75;j+=15)grid(k=>point(k,j),-180,180)
+ let night=g.createLinearGradient(cx-r*.8,cy+r*.7,cx+r*.8,cy-r*.7)
+ night.addColorStop(0,'#041225dd');night.addColorStop(.58,'#06152f44');night.addColorStop(1,'#62cafa22');g.fillStyle=night;g.fillRect(cx-r,cy-r,r*2,r*2)
+ // Illuminated clusters follow the coast and inland cities.
+ for(const [lon,lat,weight] of [[-118.3,34,1],[-122.4,37.7,.7],[-117,32.7,.4],[-115,36,.38],[-112.1,33.4,.35],[-123,49,.55],[-122,47.6,.6],[-123,45.5,.5],[-104.9,39.7,.4],[-155.1,19.7,.15],[-157.9,21.3,.3],[-149.6,-17.6,.16],[-99.1,19.4,1],[-103.3,20.6,.48],[-96.8,32.8,.65],[-95.4,29.7,.7],[-90,30,.4],[-87.6,41.9,1],[-80,25,.6],[-84,33.8,.6],[-74,40.7,1],[-79.4,43.7,.7],[-77,38.9,.8],[-89,13.6,.38],[-77,-12,.6],[-74,4.6,.8],[-70.7,-33.5,.53],[-78,-.2,.28],[-79,9,.3],[-90.5,14.6,.34]]){
+  const [x,y,z]=point(lon,lat)
+  if(z<0)continue
+  for(let i=0;i<weight*145;i++){
+   const a=random()*Math.PI*2,rho=random()**2*r*.065*weight
+   dot(x+cos(a)*rho,y+sin(a)*rho*.72,random()*.92+.18,'rgba(255,222,154,'+(.14+random()*.69)+')')
+  }
+ }
+ const rim=g.createRadialGradient(cx,cy,0,cx,cy,r)
+ rim.addColorStop(.91,'#61cdf800');rim.addColorStop(.99,'#52ccf328');rim.addColorStop(1,'#9ee8ffb5')
+ g.fillStyle=rim;g.fillRect(cx-r,cy-r,r*2,r*2)
+ g.restore()
+ g.lineWidth=1.3;g.beginPath();g.arc(cx,cy,r,0,Math.PI*2);g.strokeStyle='#56cbff8f';g.stroke()
+ const a=point(-149.61,-17.55),b=point(-118.41,33.94),q=[cx-r*.395,cy-r*.24]
+ function route(t){let u=1-t;return [u*u*a[0]+2*u*t*q[0]+t*t*b[0],u*u*a[1]+2*u*t*q[1]+t*t*b[1]]}
+ for(const past of [false,true]){
+  g.beginPath()
+  for(let i=past?0:55;i<=(past?55:100);i++)g.lineTo(...route(i/100))
+  g.lineWidth=past?3:2;g.strokeStyle=past?'#62ffe7':'#daefff';g.setLineDash(past?[]:[5,5]);g.stroke()
+ }
+ g.setLineDash([])
+ for(const [p,code,name,sign] of [[a,'NTAA','Papeete',1],[b,'KLAX','Los Angeles',-1]]){
+  const [x,y]=p
+  dot(x,y,13,'#83eeff30');dot(x,y,6,'white');dot(x,y,3.8,'#0b3a59')
+  g.font='600 17px Segoe UI';g.textAlign='center';g.fillStyle='white';g.shadowColor='#001227';g.shadowBlur=8
+  g.fillText(name,x,y+(sign===1?32:-35));g.font='600 12px Segoe UI';g.fillStyle='#8df5e9';g.fillText(code,x,y+(sign===1?49:-18));g.shadowBlur=0
+ }
+ const loc=route(.55),ahead=route(.56)
+ g.save();g.translate(...loc);g.rotate(Math.atan2(ahead[1]-loc[1],ahead[0]-loc[0])+Math.PI/2);g.scale(1.7,1.7);g.translate(-12,-12)
+ g.shadowColor='#041024';g.shadowBlur=7;g.fillStyle='white';g.fill(new Path2D('M11 3Q12 -1 13 3L14 9L22 14V16L14 14L13 20L16 22V23L12 22L8 23V22L11 20L10 14L2 16V14L10 9Z'));g.restore()
+}
+window.onresize=draw;draw()
+window.chrome?.webview?.postMessage('ready')
+</script></html>
