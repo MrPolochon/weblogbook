@@ -1,10 +1,11 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { IFSA_ADMIN_COOKIE } from '@/lib/ifsa-access';
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   try {
     const supabase = await createClient();
     const {
@@ -54,3 +55,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'ifsa');

@@ -127,7 +127,7 @@ export async function POST(request: Request) {
       .single();
     if (insErr) return NextResponse.json({ error: insErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       action: 'atc_training_request',
       targetType: 'atc_training',

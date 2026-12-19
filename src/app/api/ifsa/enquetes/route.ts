@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse, NextRequest } from 'next/server';
@@ -78,7 +79,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST - Créer une enquête
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -149,7 +150,7 @@ export async function POST(req: NextRequest) {
 }
 
 // PATCH - Mettre à jour une enquête
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -224,3 +225,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'ifsa');
+export const PATCH = withActivityAudit(handlePATCH, 'ifsa');

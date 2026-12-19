@@ -138,7 +138,7 @@ export async function POST(request: Request) {
       }
     }
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: profile.identifiant,
       action: 'admin_reassign_exam_requests',

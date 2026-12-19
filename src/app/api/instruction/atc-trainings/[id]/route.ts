@@ -47,7 +47,7 @@ export async function PATCH(
     const { error: delErr } = await admin.from('instruction_atc_training_requests').delete().eq('id', id);
     if (delErr) return NextResponse.json({ error: delErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       action: 'atc_training_completed',
       targetType: 'atc_training',
@@ -88,7 +88,7 @@ export async function DELETE(
     const { error } = await admin.from('instruction_atc_training_requests').delete().eq('id', id);
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: isAdmin ? 'admin_cancel_atc_training' : 'cancel_atc_training',

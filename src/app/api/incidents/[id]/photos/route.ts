@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
@@ -8,7 +9,7 @@ const BUCKET = 'cartes-identite';
 const MAX_SIZE_MB = 8;
 
 /** POST /api/incidents/[id]/photos — upload une photo vers Storage. */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const supabase = await createClient();
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 /** DELETE /api/incidents/[id]/photos — supprime toutes les photos d'un incident. */
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function handleDELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const supabase = await createClient();
@@ -109,3 +110,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Erreur serveur.' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'incidents');
+export const DELETE = withActivityAudit(handleDELETE, 'incidents');

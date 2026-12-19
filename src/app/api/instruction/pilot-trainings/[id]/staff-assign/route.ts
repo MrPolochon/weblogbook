@@ -149,7 +149,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq('instruction_actif', true)
       .in('instruction_lifecycle', ['brouillon', 'actif']);
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me.identifiant,
       action: 'pilot_training_staff_reassign',

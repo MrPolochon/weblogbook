@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -7,7 +8,7 @@ import { CODES_OACI_VALIDES } from '@/lib/aeroports-ptfs';
 import { applyMissionOnAdminDecision, canValidateVolMilitaire, TYPE_VOL_MILITAIRE, updateVolMilitaire } from '@/lib/armee';
 import { isQualifiedFlightInstructorInLogbook } from '@/lib/instruction-permissions';
 
-export async function PATCH(
+async function handlePATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -262,7 +263,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -301,3 +302,6 @@ export async function DELETE(
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const PATCH = withActivityAudit(handlePATCH, 'vols');
+export const DELETE = withActivityAudit(handleDELETE, 'vols');

@@ -25,6 +25,7 @@ async function request(actor, body, coCompany = 'company') {
   }, auth: { getUser: async () => ({ data: { user: actor ? { id: actor } : null } }) } };
   const stubs = {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status || 200 }) } },
+    '@/lib/with-activity-audit': { withActivityAudit: handler => handler },
     '@/lib/supabase/server': { createClient: async () => db },
     '@/lib/supabase/admin': { createAdminClient: () => db },
   };

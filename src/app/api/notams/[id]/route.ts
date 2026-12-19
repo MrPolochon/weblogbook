@@ -1,9 +1,10 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 
-export async function DELETE(
+async function handleDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -24,3 +25,5 @@ export async function DELETE(
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const DELETE = withActivityAudit(handleDELETE, 'notams');

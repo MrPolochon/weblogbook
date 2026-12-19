@@ -1,3 +1,5 @@
+import { logActivity } from '@/lib/activity-log';
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -8,7 +10,7 @@ import { isInstructionTitreType } from '@/lib/licence-titres-instruction';
 const TYPES_VALIDES = ALL_LICENCE_TYPES as readonly string[];
 const TYPE_QUALIFICATION_TYPE = 'Qualification Type';
 
-export async function PATCH(request: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+async function handlePATCH(request: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
   const params = await paramsPromise;
   try {
     const supabase = await createClient();
@@ -22,7 +24,7 @@ export async function PATCH(request: Request, { params: paramsPromise }: { param
     const { type, type_avion_id, langue, date_delivrance, date_expiration, a_vie, note } = body;
 
     const admin = createAdminClient();
-    const { data: existing } = await admin.from('licences_qualifications').select('type, a_vie').eq('id', params.id).single();
+    const { data: existing } = await admin.from('licences_qualifications').select('*').eq('id', params.id).single();
     if (!existing) return NextResponse.json({ error: 'Licence introuvable' }, { status: 404 });
 
     if (isInstructionTitreType(existing.type)) {
@@ -106,8 +108,9 @@ export async function PATCH(request: Request, { params: paramsPromise }: { param
       updates.note = note ? String(note).trim() : null;
     }
 
-    const { error } = await admin.from('licences_qualifications').update(updates).eq('id', params.id);
+    const { data: after, error } = await admin.from('licences_qualifications').update(updates).eq('id', params.id).select('*').single();
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    await logActivity({ userId: user.id, request, action: 'update_licence', targetType: 'licence', targetId: params.id, details: { user_id: existing.user_id, before: existing, after: after, outcome: 'success' } });
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error('Licences PATCH:', e);
@@ -115,7 +118,7 @@ export async function PATCH(request: Request, { params: paramsPromise }: { param
   }
 }
 
-export async function DELETE(request: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+async function handleDELETE(request: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
   const params = await paramsPromise;
   try {
     const supabase = await createClient();
@@ -126,7 +129,7 @@ export async function DELETE(request: Request, { params: paramsPromise }: { para
     if (!profile) return NextResponse.json({ error: 'Profil introuvable' }, { status: 403 });
 
     const admin = createAdminClient();
-    const { data: existing } = await admin.from('licences_qualifications').select('type').eq('id', params.id).single();
+    const { data: existing } = await admin.from('licences_qualifications').select('*').eq('id', params.id).single();
     if (!existing) return NextResponse.json({ error: 'Licence introuvable' }, { status: 404 });
     if (isInstructionTitreType(existing.type)) {
       if (profile.role !== 'admin') {
@@ -143,9 +146,13 @@ export async function DELETE(request: Request, { params: paramsPromise }: { para
 
     const { error } = await admin.from('licences_qualifications').delete().eq('id', params.id);
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    await logActivity({ userId: user.id, request, action: 'delete_licence', targetType: 'licence', targetId: params.id, details: { user_id: existing.user_id, before: existing, after: null, outcome: 'success' } });
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error('Licences DELETE:', e);
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const PATCH = withActivityAudit(handlePATCH, 'licences');
+export const DELETE = withActivityAudit(handleDELETE, 'licences');

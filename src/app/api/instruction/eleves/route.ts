@@ -91,7 +91,7 @@ async function attachExistingStudent(
       { onConflict: 'eleve_id' },
     );
     if (refErr) return NextResponse.json({ error: refErr.message }, { status: 400 });
-    logActivity({
+    await logActivity({
       userId: instructorId,
       userIdentifiant: instructorIdentifiant,
       action: 'add_assignment_referent',

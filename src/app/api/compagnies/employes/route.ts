@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { NextResponse, NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST - Ajouter un employé à une compagnie (admin uniquement)
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
 }
 
 // PATCH - Rôles : PDG ; salaires : PDG ou co-PDG de la même compagnie.
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -138,7 +139,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 // DELETE - Retirer un employé d'une compagnie (PDG ou admin)
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -182,3 +183,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'compagnies');
+export const PATCH = withActivityAudit(handlePATCH, 'compagnies');
+export const DELETE = withActivityAudit(handleDELETE, 'compagnies');

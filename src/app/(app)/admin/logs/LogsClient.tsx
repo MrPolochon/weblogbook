@@ -46,7 +46,7 @@ function formatDate(dateStr: string): string {
   const h = String(d.getUTCHours()).padStart(2, '0');
   const m = String(d.getUTCMinutes()).padStart(2, '0');
   const s = String(d.getUTCSeconds()).padStart(2, '0');
-  return `${day}/${month} ${h}:${m}:${s}`;
+  return `${day}/${month}/${d.getUTCFullYear()} ${h}:${m}:${s}`;
 }
 
 function relativeTime(dateStr: string): string {
@@ -66,6 +66,7 @@ export default function LogsClient({ logs, actionTypes }: Props) {
   const [targetFilter, setTargetFilter] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [limit, setLimit] = useState(100);
+  const [outcomeFilter, setOutcomeFilter] = useState('');
 
   const targetTypes = useMemo(() => {
     const set = new Set<string>();
@@ -73,12 +74,13 @@ export default function LogsClient({ logs, actionTypes }: Props) {
     return Array.from(set).sort();
   }, [logs]);
 
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     let result = logs;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(l =>
         (l.user_identifiant || '').toLowerCase().includes(q) ||
+        (l.user_id || '').toLowerCase().includes(q) ||
         l.action.toLowerCase().includes(q) ||
         (l.target_id || '').toLowerCase().includes(q) ||
         (l.ip || '').includes(q) ||
@@ -87,23 +89,12 @@ export default function LogsClient({ logs, actionTypes }: Props) {
     }
     if (actionFilter) result = result.filter(l => l.action === actionFilter);
     if (targetFilter) result = result.filter(l => l.target_type === targetFilter);
-    return result.slice(0, limit);
-  }, [logs, searchQuery, actionFilter, targetFilter, limit]);
+    if (outcomeFilter) result = result.filter(l => l.details?.outcome === outcomeFilter);
+    return result;
+  }, [logs, searchQuery, actionFilter, targetFilter, outcomeFilter]);
 
-  const totalFiltered = useMemo(() => {
-    let result = logs;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(l =>
-        (l.user_identifiant || '').toLowerCase().includes(q) ||
-        l.action.toLowerCase().includes(q) ||
-        (l.target_id || '').toLowerCase().includes(q)
-      );
-    }
-    if (actionFilter) result = result.filter(l => l.action === actionFilter);
-    if (targetFilter) result = result.filter(l => l.target_type === targetFilter);
-    return result.length;
-  }, [logs, searchQuery, actionFilter, targetFilter]);
+  const totalFiltered = matching.length;
+  const filtered = matching.slice(0, limit);
 
   return (
     <div className="space-y-4">
@@ -151,11 +142,17 @@ export default function LogsClient({ logs, actionTypes }: Props) {
         </select>
       </div>
 
+      <div className="flex gap-3 items-center text-sm text-slate-400">
+        <select aria-label="Résultat" className="bg-slate-900 border border-slate-700 rounded p-2" value={outcomeFilter} onChange={e => setOutcomeFilter(e.target.value)}>
+          <option value="">Tous les résultats</option><option value="success">Réussite</option><option value="denied">Refus</option><option value="failure">Échec</option>
+        </select>
+        <span>Filtres rapides sur cette page. Les événements request_* décrivent le résultat HTTP.</span>
+      </div>
       {/* Table */}
       <div className="rounded-xl border border-slate-800/60 bg-slate-900/40 overflow-hidden">
         <div className="hidden sm:grid grid-cols-[140px_1fr_1fr_120px_100px_40px] px-4 py-2 text-[10px] font-medium text-slate-600 uppercase tracking-wider border-b border-slate-800/40">
-          <span>Date</span>
-          <span>Utilisateur</span>
+          <span>Date UTC</span>
+          <span>Auteur</span>
           <span>Action</span>
           <span>Cible</span>
           <span>IP</span>
@@ -183,7 +180,7 @@ export default function LogsClient({ logs, actionTypes }: Props) {
                     {/* User */}
                     <div className="flex items-center gap-1.5 min-w-0">
                       <User className="h-3 w-3 text-slate-600 shrink-0 hidden sm:block" />
-                      <span className="text-sm text-slate-300 truncate">{log.user_identifiant || 'Système'}</span>
+                      <span className="text-sm text-slate-300 truncate">{log.user_identifiant || (log.user_id ? 'Compte ' + log.user_id : 'Auteur non identifié')}</span>
                     </div>
                     {/* Action */}
                     <div className="min-w-0">
@@ -208,8 +205,23 @@ export default function LogsClient({ logs, actionTypes }: Props) {
                   </button>
                   {isExpanded && hasDetails && (
                     <div className="px-4 pb-3 sm:pl-[156px]">
+                      <p className="text-sm text-slate-300 mb-2">
+                        Auteur : {log.user_identifiant || log.user_id || 'Non identifié'} · Résultat : {({ success: 'Réussite', denied: 'Refus', failure: 'Échec' } as Record<string, string>)[String(log.details?.outcome)] || 'Non renseigné'}
+                      </p>
+                      {log.details && ('before' in log.details || 'after' in log.details) && (() => {
+                        const before = (log.details.before || {}) as Record<string, unknown>;
+                        const after = (log.details.after || {}) as Record<string, unknown>;
+                        const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
+                          .filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+                        return <div className="overflow-x-auto mb-3"><table className="w-full text-xs text-slate-300">
+                          <thead><tr><th className="text-left p-2">Champ modifié</th><th className="text-left p-2">Avant</th><th className="text-left p-2">Après</th></tr></thead>
+                          <tbody>{keys.map(key => <tr key={key} className="border-t border-slate-800">
+                            <td className="p-2">{key}</td><td className="p-2 break-all">{JSON.stringify(before[key]) ?? '—'}</td><td className="p-2 break-all">{JSON.stringify(after[key]) ?? '—'}</td>
+                          </tr>)}</tbody>
+                        </table></div>;
+                      })()}
                       <pre className="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/40 rounded-lg p-3 overflow-x-auto max-h-48 font-mono">
-                        {JSON.stringify(log.details, null, 2)}
+                        {JSON.stringify({ event_id: log.id, actor_id: log.user_id, target_id: log.target_id, ...log.details }, null, 2)}
                       </pre>
                     </div>
                   )}

@@ -179,7 +179,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
     }
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: 'exam_reassign_instructor',

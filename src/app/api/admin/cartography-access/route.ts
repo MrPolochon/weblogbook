@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -47,7 +48,7 @@ export async function GET() {
   });
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePATCH(request: NextRequest) {
   const guard = await requireAdmin();
   if ('error' in guard) return guard.error;
 
@@ -105,3 +106,5 @@ export async function PATCH(request: NextRequest) {
     updated_at: data?.cartography_editor_updated_at ?? null,
   });
 }
+
+export const PATCH = withActivityAudit(handlePATCH, 'admin');

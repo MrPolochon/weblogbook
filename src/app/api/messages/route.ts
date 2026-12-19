@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Erreur lors de la diffusion' }, { status: 400 });
       }
 
-      logActivity({
+      await logActivity({
         userId: user.id,
         action: 'broadcast_message',
         targetType: 'message',
@@ -222,7 +222,7 @@ export async function POST(req: NextRequest) {
     }).select().single();
 
     if (error) return NextResponse.json({ error: 'Erreur lors de la création' }, { status: 400 });
-    logActivity({ userId: user.id, action: 'send_message', targetType: 'message', targetId: data.id, details: { titre, destinataire_id }, ip: getClientIp(req) });
+    await logActivity({ userId: user.id, action: 'send_message', targetType: 'message', targetId: data.id, details: { titre, destinataire_id }, ip: getClientIp(req) });
     return NextResponse.json({ ok: true, message: data });
   } catch (e) {
     console.error('Messages POST:', e);

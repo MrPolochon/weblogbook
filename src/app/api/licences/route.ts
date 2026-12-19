@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -131,12 +132,14 @@ export async function POST(request: Request) {
       row.note = String(note).trim();
     }
 
-    const { data, error } = await admin.from('licences_qualifications').insert(row).select('id').single();
+    const { data, error } = await admin.from('licences_qualifications').insert(row).select('*').single();
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-    logActivity({ userId: user.id, action: 'create_licence', targetType: 'licence', targetId: data.id, details: { type, user_id, a_vie } });
+    await logActivity({ userId: user.id, action: 'create_licence', targetType: 'licence', targetId: data.id, request, details: { type, user_id, a_vie, after: data, outcome: 'success' } });
     return NextResponse.json({ ok: true, id: data.id });
   } catch (e) {
     console.error('Licences POST:', e);
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'licences');

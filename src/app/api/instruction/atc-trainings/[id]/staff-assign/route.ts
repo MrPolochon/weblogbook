@@ -139,7 +139,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .eq('id', id);
     if (upErr) return NextResponse.json({ error: upErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me.identifiant,
       action: 'atc_training_staff_reassign',

@@ -110,7 +110,7 @@ export async function POST(request: Request) {
     };
     const { data, error } = await admin.from('instruction_exam_requests').insert(payload).select('id').single();
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-    logActivity({ userId: user.id, action: 'request_exam', targetType: 'exam_request', targetId: data.id, details: { licence_code: licenceCode, instructeur_id: selectedInstructorId } });
+    await logActivity({ userId: user.id, action: 'request_exam', targetType: 'exam_request', targetId: data.id, details: { licence_code: licenceCode, instructeur_id: selectedInstructorId } });
 
     // Notification : ping de l'instructeur examinateur attribue.
     try {

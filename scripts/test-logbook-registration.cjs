@@ -30,6 +30,7 @@ function routeFixture(options = {}) {
   } };
   const client = { from, auth: { getUser: async () => ({ data: { user: options.signedOut ? null : { id: userId } } }) } };
   const deps = {
+    '@/lib/with-activity-audit': { withActivityAudit: handler => handler },
     '@/lib/supabase/server': { createClient: async () => client },
     '@/lib/supabase/admin': { createAdminClient: () => admin },
     'next/server': { NextResponse: { json: (body, opts) => ({ body, status: opts?.status ?? 200 }) } },

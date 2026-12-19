@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -44,7 +45,7 @@ export async function GET() {
  * Réassigner ou créer un lien référent (admin).
  * Body: { eleve_id, instructeur_id }
  */
-export async function PATCH(request: Request) {
+async function handlePATCH(request: Request) {
   try {
     const ctx = await requireAdmin();
     if ('error' in ctx) return ctx.error;
@@ -87,7 +88,7 @@ export async function PATCH(request: Request) {
     );
     if (upsErr) return NextResponse.json({ error: upsErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: 'admin_reassign_assignment_referent',
@@ -105,7 +106,7 @@ export async function PATCH(request: Request) {
 }
 
 /** Supprimer le lien référent d'un élève (admin). Body ou query: eleve_id */
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   try {
     const ctx = await requireAdmin();
     if ('error' in ctx) return ctx.error;
@@ -135,7 +136,7 @@ export async function DELETE(request: Request) {
       .eq('eleve_id', eleveId);
     if (delErr) return NextResponse.json({ error: delErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: 'admin_remove_assignment_referent',
@@ -152,7 +153,7 @@ export async function DELETE(request: Request) {
 }
 
 /** Candidats instructeurs pour réassignation admin (par élève). */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const ctx = await requireAdmin();
     if ('error' in ctx) return ctx.error;
@@ -179,3 +180,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const PATCH = withActivityAudit(handlePATCH, 'admin');
+export const DELETE = withActivityAudit(handleDELETE, 'admin');
+export const POST = withActivityAudit(handlePOST, 'admin');

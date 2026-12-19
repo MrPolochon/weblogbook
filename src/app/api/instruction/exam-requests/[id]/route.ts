@@ -90,7 +90,7 @@ export async function PATCH(
           { status: 400 },
         );
       }
-      logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_start_session', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id }, ip: getClientIp(request) });
+      await logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_start_session', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id }, ip: getClientIp(request) });
       try {
         await notifyUser(row.requester_id, {
           type: 'exam_started',
@@ -211,7 +211,7 @@ export async function PATCH(
           ].filter(Boolean).join('\n'),
         });
 
-        logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_passed', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id, licence_id: licence.id }, ip: getClientIp(request) });
+        await logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_passed', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id, licence_id: licence.id }, ip: getClientIp(request) });
         try {
           await notifyUser(row.requester_id, {
             type: 'exam_passed',
@@ -273,7 +273,7 @@ export async function PATCH(
           .eq('id', id);
       }
 
-      logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_failed', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id, dossier_conserve: dossierConserve }, ip: getClientIp(request) });
+      await logActivity({ userId: user.id, userIdentifiant: me?.identifiant, action: 'exam_failed', targetType: 'exam_request', targetId: id, details: { licence_code: row.licence_code, requester_id: row.requester_id, dossier_conserve: dossierConserve }, ip: getClientIp(request) });
       try {
         await notifyUser(row.requester_id, {
           type: 'exam_failed',
@@ -495,7 +495,7 @@ export async function DELETE(
     await admin.from('instruction_exam_request_refusals').delete().eq('request_id', id);
     await admin.from('instruction_exam_requests').delete().eq('id', id);
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: isAdmin ? 'admin_cancel_exam_request' : 'cancel_exam_request',

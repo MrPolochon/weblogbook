@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -24,7 +25,7 @@ function serialiserPretClient(row: Record<string, unknown> | null) {
 }
 
 // PATCH - Rembourser manuellement une partie du prêt
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -274,7 +275,7 @@ export async function GET(
 }
 
 // POST - Demander un nouveau prêt
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -417,3 +418,6 @@ export async function POST(
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const PATCH = withActivityAudit(handlePATCH, 'compagnies');
+export const POST = withActivityAudit(handlePOST, 'compagnies');

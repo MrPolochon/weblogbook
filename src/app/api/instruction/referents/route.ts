@@ -115,7 +115,7 @@ export async function POST(request: Request) {
     });
     if (insErr) return NextResponse.json({ error: insErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: 'add_assignment_referent',
@@ -173,7 +173,7 @@ export async function DELETE(request: Request) {
       .eq('eleve_id', eleveId);
     if (delErr) return NextResponse.json({ error: delErr.message }, { status: 400 });
 
-    logActivity({
+    await logActivity({
       userId: user.id,
       userIdentifiant: me?.identifiant,
       action: 'remove_assignment_referent',

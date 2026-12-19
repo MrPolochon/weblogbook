@@ -1,3 +1,4 @@
+import { withActivityAudit } from '@/lib/with-activity-audit';
 export const dynamic = 'force-dynamic';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -7,7 +8,7 @@ import { CODES_OACI_VALIDES } from '@/lib/aeroports-ptfs';
 import { canSubmitVolMilitaire, createVolMilitaire } from '@/lib/armee';
 import { isQualifiedFlightInstructorInLogbook } from '@/lib/instruction-permissions';
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -195,3 +196,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 });
   }
 }
+
+export const POST = withActivityAudit(handlePOST, 'vols');
