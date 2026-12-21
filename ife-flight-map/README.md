@@ -1,29 +1,30 @@
-# IFE Flight Map 1.7.2
+# IFE Flight Map 1.9.2 — Sim Rate
 
-Compagnon Windows x64 pour MSFS 2024. Version de validation. Le guide utilisateur se trouve dans release/LIRE-MOI.txt.
+[Compilation Windows et tests](https://github.com/MrPolochon/weblogbook/actions/runs/50779944760)
 
-## Compilation
+Le panneau Sim Rate affiche la vitesse déclarée par MSFS. Le facteur est visible sur la carte et dans la fiche du vol. « Retour à 1× » est réservé au propriétaire en Solo ou Host. Les appareils associés en Wi-Fi peuvent consulter la valeur.
 
-Depuis ce dossier, sous Windows avec PowerShell 7, .NET Framework 4.8, makecab et Windows Installer, indiquer dans SKYVIEW_WEBVIEW2_SDK le répertoire des deux DLL .NET Framework Microsoft.Web.WebView2.Core et WinForms (SDK 1.0.2365.46). Installer le runtime WebView2. Les utilisateurs fournissent leurs propres bibliothèques de trafic et SimConnect.
+Le bouton demande une correction sur le fil de réception SimConnect. L'application envoie une seule commande SIM_RATE_INCR ou SIM_RATE_DECR à la fois et attend une mesure différente avant la suivante. Seule la réception de 1× confirme le retour à la normale. Une valeur absente, trop ancienne ou inattendue arrête la correction. Le bouton reste indisponible en démonstration et hors connexion.
 
-```powershell
-.\build.ps1
-node --check app.js
-.\tests\remote.ps1
-.\tests\satellite.ps1
-.\package.ps1
-```
+## Compilation reproductible à partir de la version stable précédente
 
-Ne pas incorporer de modèles, de livrées ou de journaux personnels au dépôt. Les outils de test locaux sont décrits dans le guide. Le MSI s’installe pour le compte courant. Les binaires de cette version ne portent pas de signature Authenticode.
+Dans le dossier sim-rate sur Windows x64 avec PowerShell 7, .NET Framework 4.8, Node.js et NuGet, exécuter la commande suivante dans un nouveau dossier de sortie.
 
-## Canal de mise à jour
+    ./Build.ps1 -Output ./build192
 
-Au lancement de la version installée, le PC consulte la release GitHub de tag **ife-flight-map-stable** dans MrPolochon/weblogbook. Sans manifeste valide ou hors ligne, il continue avec la version locale. Un MSI plus récent est vérifié, installé en mode passif puis l’application redémarre. Les écrans distants doivent recharger la page et rejoindre la nouvelle session.
+La compilation exige le manifeste signé 1.9.1 et vérifie le SHA-256 du MSI avant extraction. Elle conserve les fonctions de la base, notamment les alertes Step Climb, et ajoute la télémétrie ainsi que le panneau de contrôle. Le mode local de compatibilité avec -LocalTestMsi produit uniquement des fichiers de test. Mono.Cecil est utilisé comme outil de compilation.
 
-Pour publier ultérieurement, incrémenter la version des sources, du guide et du MSI, renouveler le ProductCode en conservant l’UpgradeCode et tester la migration. Sur le profil Windows de signature, exécuter après compilation, en adaptant la version du fichier
+## Publication du MSI vérifié
 
-```powershell
-.\PublishUpdate.ps1 -Msi .\release\IFE-Flight-Map-1.7.2-x64.msi
-```
+Le candidat créé par GitHub Actions provient du commit 2091868a54b44acfeec86e109a444a2524af04b1. Son empreinte SHA-256 est A03B261A7E63CA7304FD13FF43F30BF7C696DF8C3F67C57336543F8B2062342E.
 
-Le script crée uniquement manifest.json. Conserver la clé privée DPAPI hors du dépôt et des archives. Vérifier l’origine de chaque build avant signature. Charger le nouveau MSI, puis remplacer manifest.json en dernier dans la release stable. Le manifeste lie le nom versionné et le SHA-256 du MSI à la clé publique RSA de l’application. En cas de perte de clé, prévoir un nouvel installateur distribué manuellement. Une branche ou un tag seul ne déclenche aucune installation.
+Pour cette compilation précise, extraire le paquet de publication sur le profil Windows de signature et réunir IFE-Flight-Map-1.9.2-x64.msi, ife-public.xml et Publier.ps1 dans le même dossier. La clé privée reste sur son PC. PowerShell 7 et GitHub CLI authentifié sont nécessaires pour publier automatiquement.
+
+    pwsh -File .\Publier.ps1 -VerifierSeulement
+    pwsh -File .\Publier.ps1
+
+Le script vérifie les empreintes, signe le manifeste localement puis contrôle la signature avec la clé publique de l'application. Il contrôle le canal ife-flight-map-stable, envoie le MSI et vérifie le téléchargement avant de remplacer manifest.json. En l'absence de GitHub CLI, le manifeste signé peut être publié depuis GitHub Releases après le MSI. Une branche ou un artefact GitHub Actions ne déclenche aucune mise à jour des postes.
+
+## Validation
+
+Tests automatisés de la logique de vitesse, du pont SimConnect, de l'interface et des droits Solo / Host / récepteur. Le contrôle dans MSFS 2024 reste à faire en vol simulé. Vérifier le passage de 4× à 1× puis de 0,5× à 1×, la perte de connexion, la lecture seule à distance et le maintien des alertes Step Climb.
