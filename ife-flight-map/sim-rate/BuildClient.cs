@@ -79,7 +79,9 @@ internal class BuildClient {
         var lookup=serve.Instructions.First(i=>(i.Operand as string)=="watchid"&&i.Next.OpCode==OpCodes.Callvirt);
         var headers=Local(serve,lookup.Previous);
         if(headers==null||headers.VariableType.FullName!="System.Func`2<System.String,System.String>")throw new InvalidDataException("Headers");
-        var config=serve.Instructions.Single(i=>i.OpCode==OpCodes.Newobj&&(i.Operand.ToString().Contains("<watchid>")&&i.Operand.ToString().Contains("<version>")||i.Previous.OpCode==OpCodes.Ldstr&&((string)i.Previous.Operand=="1.9.1"||(string)i.Previous.Operand=="1.9.0")));
+        foreach(var stmt in serve.Instructions.Where(i=>(i.Operand as string)=="1.9.1"||(i.Operand as string)=="watchid"))
+            Console.WriteLine("Configuration: "+stmt.ToString()+" "+stmt.Next.ToString());
+        var config=serve.Instructions.Single(i=>i.OpCode==OpCodes.Newobj&&(i.Operand.ToString().Contains("<watchid>")&&i.Operand.ToString().Contains("<version>")||i.Previous!=null&&i.Previous.OpCode==OpCodes.Ldstr&&((string)i.Previous.Operand=="1.9.1"||(string)i.Previous.Operand=="1.9.0")));
         if(serve.Instructions.Count(i=>(i.Operand as string)=="/config")<2)throw new InvalidDataException("Missing config permissions");
         var after=config.Next;
         il.InsertBefore(after,il.Create(OpCodes.Ldloc,headers));
@@ -105,6 +107,7 @@ internal class BuildClient {
             s=ReplaceOnce(s,"<button id=\"tag\"",Read("panel.html")+"\n<button id=\"tag\"");
         }
         if(name=="app.js"){
+            if(client.Assembly.Name.Version.Build==1&&s.IndexOf("step",StringComparison.OrdinalIgnoreCase)<0)throw new InvalidDataException("Step Climb missing");
             s=ReplaceOnce(s,"function updateHud(s){",Read("panel.js")+"\nfunction updateHud(s){\n ifeRateRefresh(s)");
             s=ReplaceOnce(s,"['Vitesse sol',speed]","['Vitesse sol',speed],['Sim Rate',ifeRateLabel(s)]");
         }

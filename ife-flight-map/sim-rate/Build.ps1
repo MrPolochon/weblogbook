@@ -63,6 +63,8 @@ Guide de la version précédente
  }
  Push-Location "$stage/check"
  try {
+    Invoke-Checked "$net\csc.exe" ($opts+@('/out:BridgeTests.exe',"$src\BridgeTests.cs"))
+    Invoke-Checked .\BridgeTests.exe @()
     Invoke-Checked node @("$src/smoke.cjs")
     Invoke-Checked node @("$src/smoke.cjs",'--host')
  } finally {Pop-Location}
