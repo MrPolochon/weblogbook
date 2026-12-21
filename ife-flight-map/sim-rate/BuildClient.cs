@@ -25,6 +25,16 @@ internal class BuildClient {
             i.OpCode=(OpCode)typeof(OpCodes).GetField(code.Substring(0,code.Length-2)).GetValue(null);
         }
     }
+    static VariableDefinition Local(MethodBody method,Instruction i) {
+        switch(i.OpCode.Code) {
+            case Code.Ldloc_0: return method.Variables[0];
+            case Code.Ldloc_1: return method.Variables[1];
+            case Code.Ldloc_2: return method.Variables[2];
+            case Code.Ldloc_3: return method.Variables[3];
+            case Code.Ldloc: case Code.Ldloc_S:return (VariableDefinition)i.Operand;
+            default: throw new InvalidDataException("Unexpected local "+i.ToString());
+        }
+    }
     static void Connect() {
         var bridge=client.GetType("Bridge");
         var init=Method("Bridge",".cctor");
@@ -45,16 +55,15 @@ internal class BuildClient {
         var write=values.Next.Next.Next;
         if(write.OpCode!=OpCodes.Stelem_R8)throw new InvalidDataException("HUD data");
         var close=frame.Instructions.Single(i=>i.OpCode==OpCodes.Ldfld&&Field(i,"Client","close"));
-        var handle=close.Next;
-        if(handle.OpCode.Code!=Code.Ldloc_0||frame.Variables[0].VariableType.FullName!="System.IntPtr")throw new InvalidDataException("SimConnect session");
+        var handle=Local(frame,close.Next);
+        if(handle.VariableType.FullName!="System.IntPtr")throw new InvalidDataException("SimConnect session: "+handle.VariableType);
         // Keep the existing value store, then pass the very same index and sample to the rate controller.
         var next=write.Next;
         foreach(var load in new[]{values.Next,values.Next.Next}) {
-            var v=load.Operand as VariableDefinition;
-            if(v==null||!load.OpCode.Name.StartsWith("ldloc"))throw new InvalidDataException("HUD locals");
+            var v=Local(frame,load);
             il.InsertBefore(next,il.Create(OpCodes.Ldloc,v));
         }
-        il.InsertBefore(next,il.Create(OpCodes.Ldloc_0));
+        il.InsertBefore(next,il.Create(OpCodes.Ldloc,handle));
         il.InsertBefore(next,il.Create(OpCodes.Volatile));
         il.InsertBefore(next,il.Create(OpCodes.Ldsfld,client.GetType("Portable").Fields.Single(f=>f.Name=="Mode")));
         il.InsertBefore(next,il.Create(OpCodes.Call,Hook("Receive")));
@@ -68,9 +77,9 @@ internal class BuildClient {
         ExpandBranches(serve);
         il=serve.GetILProcessor();
         var lookup=serve.Instructions.First(i=>(i.Operand as string)=="watchid"&&i.Next.OpCode==OpCodes.Callvirt);
-        var headers=lookup.Previous.Operand as VariableDefinition;
+        var headers=Local(serve,lookup.Previous);
         if(headers==null||headers.VariableType.FullName!="System.Func`2<System.String,System.String>")throw new InvalidDataException("Headers");
-        var config=serve.Instructions.Single(i=>i.OpCode==OpCodes.Newobj&&i.Operand.ToString().Contains("<watchid>")&&i.Operand.ToString().Contains("<version>"));
+        var config=serve.Instructions.Single(i=>i.OpCode==OpCodes.Newobj&&(i.Operand.ToString().Contains("<watchid>")&&i.Operand.ToString().Contains("<version>")||i.Previous.OpCode==OpCodes.Ldstr&&((string)i.Previous.Operand=="1.9.1"||(string)i.Previous.Operand=="1.9.0")));
         if(serve.Instructions.Count(i=>(i.Operand as string)=="/config")<2)throw new InvalidDataException("Missing config permissions");
         var after=config.Next;
         il.InsertBefore(after,il.Create(OpCodes.Ldloc,headers));
@@ -85,7 +94,7 @@ internal class BuildClient {
     }
     static string ReplaceOnce(string s,string old,string value) {
         int p=s.IndexOf(old,StringComparison.Ordinal);
-        if(p<0||p!=s.LastIndexOf(old,StringComparison.Ordinal))throw new InvalidDataException("Unrecognized interface: "+old);
+        if(p<0||p!=s.LastIndexOf(old,StringComparison.Ordinal))throw new InvalidDataException("Unrecognized interface: "+old+" at "+p);
         return s.Replace(old,value);
     }
     static void Interface(string name) {
