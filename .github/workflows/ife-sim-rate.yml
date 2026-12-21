@@ -1,0 +1,27 @@
+name: IFE Flight Map 1.9.2
+on:
+  push:
+    branches: [ife-flight-map-1.9.2]
+    paths:
+      - 'ife-flight-map/sim-rate/**'
+      - '.github/workflows/ife-sim-rate.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ife-flight-map/sim-rate
+      - name: Build and test signed 1.9.1 base
+        shell: pwsh
+        run: ./ife-flight-map/sim-rate/Build.ps1 -Output ./ife-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IFE-Flight-Map-1.9.2-candidate
+          path: ife-build/candidate/
+          if-no-files-found: error
+          retention-days: 14
