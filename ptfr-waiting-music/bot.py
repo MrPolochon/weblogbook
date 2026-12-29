@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 import discord
@@ -27,6 +28,7 @@ ANNOUNCEMENT_TEXT = (
 )
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".flac", ".m4a"}
+AUDIO_STABLE_SECONDS = int(os.getenv("AUDIO_STABLE_SECONDS", "30"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ptfr-waiting-music")
 
@@ -47,10 +49,19 @@ volume = max(0.0, min(DEFAULT_VOLUME, 1.0))
 
 def get_playlist():
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
-    return sorted(
-        p for p in MUSIC_DIR.iterdir()
-        if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
-    )
+    now = time.time()
+    tracks = []
+    for path in MUSIC_DIR.iterdir():
+        if not path.is_file() or path.suffix.lower() not in AUDIO_EXTENSIONS:
+            continue
+        try:
+            # Railway peut afficher le fichier pendant le transfert SFTP.
+            # Attendre qu'il soit complètement écrit avant de le lire.
+            if now - path.stat().st_mtime >= AUDIO_STABLE_SECONDS:
+                tracks.append(path)
+        except OSError:
+            continue
+    return sorted(tracks)
 
 
 def target_voice_channel():
@@ -91,19 +102,36 @@ async def prepare_announcements():
 async def ensure_voice():
     guild = bot.get_guild(GUILD_ID)
     if guild is None:
-        raise RuntimeError("Serveur introuvable. V�rifie GUILD_ID.")
+        raise RuntimeError("Serveur introuvable. Vérifie GUILD_ID.")
     channel = guild.get_channel(VOICE_CHANNEL_ID)
     if not isinstance(channel, discord.VoiceChannel):
-        raise RuntimeError("Salon vocal introuvable. V�rifie VOICE_CHANNEL_ID.")
+        raise RuntimeError("Salon vocal introuvable. Vérifie VOICE_CHANNEL_ID.")
+
     permissions = channel.permissions_for(guild.me)
     log.info("Discord vocal permissions: connect=%s speak=%s", permissions.connect, permissions.speak)
     if not permissions.connect or not permissions.speak:
         raise RuntimeError("Le bot doit avoir les permissions Se connecter et Parler dans ce salon.")
+
     voice = guild.voice_client
-    if voice and voice.is_connected():
-        if voice.channel.id != VOICE_CHANNEL_ID:
-            await voice.move_to(channel)
-        return voice
+    if voice is not None:
+        if voice.is_connected():
+            if voice.channel.id != VOICE_CHANNEL_ID:
+                await voice.move_to(channel)
+            return voice
+
+        # Après un WebSocket vocal 4006, retirer le client périmé avant de recréer la connexion.
+        log.warning("Client vocal périmé détecté; fermeture avant reconnexion.")
+        try:
+            await voice.disconnect(force=True)
+        except Exception:
+            log.exception("Échec de fermeture du client vocal périmé.")
+        for _ in range(20):
+            if guild.voice_client is None:
+                break
+            await asyncio.sleep(0.25)
+        if guild.voice_client is not None:
+            raise RuntimeError("Ancienne connexion vocale toujours active.")
+
     voice = await channel.connect(reconnect=True, timeout=30)
     state = guild.me.voice
     if state:
