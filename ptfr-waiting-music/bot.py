@@ -38,7 +38,9 @@ player_task = None
 announcement_task = None
 player_enabled = True
 skip_event = asyncio.Event()
-voice_activity_event = asyncio.Event()
+voice_presence_event = asyncio.Event()
+voice_empty_event = asyncio.Event()
+voice_empty_event.set()
 current_track = None
 volume = max(0.0, min(DEFAULT_VOLUME, 1.0))
 
@@ -61,6 +63,18 @@ def target_voice_channel():
 
 def humans_in_channel(channel):
     return any(not member.bot for member in channel.members)
+
+
+async def wait_while_channel_has_people(seconds):
+    if voice_empty_event.is_set():
+        return False
+    timer = asyncio.create_task(asyncio.sleep(seconds))
+    empty = asyncio.create_task(voice_empty_event.wait())
+    done, pending = await asyncio.wait({timer, empty}, return_when=asyncio.FIRST_COMPLETED)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    return timer in done and not voice_empty_event.is_set()
 
 
 async def prepare_announcements():
@@ -120,20 +134,39 @@ async def play_announcement(voice, path):
 
 async def announcement_loop():
     await bot.wait_until_ready()
-    # Premi�re annonce apr�s deux minutes, puis r�p�tition toutes les deux minutes.
     while not bot.is_closed():
-        await asyncio.sleep(max(30, ANNOUNCEMENT_INTERVAL))
         if not player_enabled:
+            await asyncio.sleep(1)
             continue
-        try:
+
+        await voice_presence_event.wait()
+        channel = target_voice_channel()
+        if channel is None or not humans_in_channel(channel):
+            await asyncio.sleep(0.25)
+            continue
+
+        # Première annonce 30 secondes après l'arrivée d'une personne.
+        if not await wait_while_channel_has_people(30):
+            continue
+
+        while not bot.is_closed() and player_enabled:
+            channel = target_voice_channel()
+            if channel is None or not humans_in_channel(channel):
+                break
+
             guild = bot.get_guild(GUILD_ID)
             voice = guild.voice_client if guild else None
             if voice and voice.is_connected():
+                loop = asyncio.get_running_loop()
+                started_at = loop.time()
                 await play_announcement(voice, ANNOUNCEMENTS_DIR / "bienvenue-ptfs.mp3")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("Impossible de diffuser les annonces vocales.")
+                # Cadence d'une minute entre les débuts des annonces.
+                delay = max(0, 60 - (loop.time() - started_at))
+            else:
+                delay = 1
+
+            if not await wait_while_channel_has_people(delay):
+                break
 
 
 async def player_loop():
@@ -150,10 +183,12 @@ async def player_loop():
             await asyncio.sleep(30)
             continue
 
-        # Le bot attend un membre humain et ne rejoint jamais le salon seul.
+        # Ne pas rejoindre seul; tolérer le léger retard du cache Discord.
         if not humans_in_channel(channel):
-            voice_activity_event.clear()
-            await voice_activity_event.wait()
+            if voice_presence_event.is_set():
+                await asyncio.sleep(0.25)
+            else:
+                await voice_presence_event.wait()
             continue
 
         playlist = get_playlist()
@@ -240,7 +275,8 @@ async def on_ready():
     # déclencher la diffusion ; le bot reste déconnecté si le salon est vide.
     channel = target_voice_channel()
     if channel and humans_in_channel(channel):
-        voice_activity_event.set()
+        voice_empty_event.clear()
+        voice_presence_event.set()
 
 
 @bot.event
@@ -261,17 +297,22 @@ async def on_voice_state_update(member, before, after):
 
     if entered_target:
         log.info("%s est entré dans le salon d'attente.", member)
-        voice_activity_event.set()
+        voice_empty_event.clear()
+        voice_presence_event.set()
         return
 
-    if left_target and not humans_in_channel(before.channel):
-        voice = before.channel.guild.voice_client
-        if voice and voice.is_connected():
-            if voice.is_playing() or voice.is_paused():
-                voice.stop()
-            await voice.disconnect(force=True)
-            log.info("Salon d'attente vide : déconnexion du bot.")
-        voice_activity_event.clear()
+    if left_target:
+        # Laisser Discord mettre à jour channel.members avant le test du dernier départ.
+        await asyncio.sleep(0.25)
+        if not humans_in_channel(before.channel):
+            voice_presence_event.clear()
+            voice_empty_event.set()
+            voice = before.channel.guild.voice_client
+            if voice and voice.is_connected():
+                if voice.is_playing() or voice.is_paused():
+                    voice.stop()
+                await voice.disconnect(force=True)
+                log.info("Salon d'attente vide : déconnexion du bot.")
 
 
 @bot.tree.command(name="start", description="D�marrer la musique et les annonces PTFR")
@@ -282,7 +323,6 @@ async def start(interaction: discord.Interaction):
         await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
         return
     player_enabled = True
-    voice_activity_event.set()
     if player_task is None or player_task.done():
         player_task = asyncio.create_task(player_loop())
     if announcement_task is None or announcement_task.done():
