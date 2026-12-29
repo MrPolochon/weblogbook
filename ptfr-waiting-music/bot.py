@@ -38,6 +38,7 @@ player_task = None
 announcement_task = None
 player_enabled = True
 skip_event = asyncio.Event()
+voice_activity_event = asyncio.Event()
 current_track = None
 volume = max(0.0, min(DEFAULT_VOLUME, 1.0))
 
@@ -48,6 +49,18 @@ def get_playlist():
         p for p in MUSIC_DIR.iterdir()
         if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
     )
+
+
+def target_voice_channel():
+    guild = bot.get_guild(GUILD_ID)
+    if guild is None:
+        return None
+    channel = guild.get_channel(VOICE_CHANNEL_ID)
+    return channel if isinstance(channel, discord.VoiceChannel) else None
+
+
+def humans_in_channel(channel):
+    return any(not member.bot for member in channel.members)
 
 
 async def prepare_announcements():
@@ -131,6 +144,18 @@ async def player_loop():
             await asyncio.sleep(2)
             continue
 
+        channel = target_voice_channel()
+        if channel is None:
+            log.error("Salon vocal %s introuvable. Vérifie VOICE_CHANNEL_ID.", VOICE_CHANNEL_ID)
+            await asyncio.sleep(30)
+            continue
+
+        # Le bot attend un membre humain et ne rejoint jamais le salon seul.
+        if not humans_in_channel(channel):
+            voice_activity_event.clear()
+            await voice_activity_event.wait()
+            continue
+
         playlist = get_playlist()
         if not playlist:
             log.warning("Aucun fichier audio dans le dossier %s", MUSIC_DIR)
@@ -139,6 +164,10 @@ async def player_loop():
 
         try:
             voice = await ensure_voice()
+            if not humans_in_channel(channel):
+                if voice.is_connected():
+                    await voice.disconnect(force=True)
+                continue
             for track in playlist:
                 if not player_enabled or bot.is_closed():
                     break
@@ -207,6 +236,43 @@ async def on_ready():
     if announcement_task is None or announcement_task.done():
         announcement_task = asyncio.create_task(announcement_loop())
 
+    # Si des personnes attendent déjà lors du démarrage, elles peuvent
+    # déclencher la diffusion ; le bot reste déconnecté si le salon est vide.
+    channel = target_voice_channel()
+    if channel and humans_in_channel(channel):
+        voice_activity_event.set()
+
+
+@bot.event
+async def on_voice_state_update(member, before, after):
+    if member.bot:
+        return
+
+    entered_target = (
+        after.channel is not None
+        and after.channel.id == VOICE_CHANNEL_ID
+        and (before.channel is None or before.channel.id != VOICE_CHANNEL_ID)
+    )
+    left_target = (
+        before.channel is not None
+        and before.channel.id == VOICE_CHANNEL_ID
+        and (after.channel is None or after.channel.id != VOICE_CHANNEL_ID)
+    )
+
+    if entered_target:
+        log.info("%s est entré dans le salon d'attente.", member)
+        voice_activity_event.set()
+        return
+
+    if left_target and not humans_in_channel(before.channel):
+        voice = before.channel.guild.voice_client
+        if voice and voice.is_connected():
+            if voice.is_playing() or voice.is_paused():
+                voice.stop()
+            await voice.disconnect(force=True)
+            log.info("Salon d'attente vide : déconnexion du bot.")
+        voice_activity_event.clear()
+
 
 @bot.tree.command(name="start", description="D�marrer la musique et les annonces PTFR")
 @app_commands.guild_only()
@@ -216,6 +282,7 @@ async def start(interaction: discord.Interaction):
         await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
         return
     player_enabled = True
+    voice_activity_event.set()
     if player_task is None or player_task.done():
         player_task = asyncio.create_task(player_loop())
     if announcement_task is None or announcement_task.done():
@@ -273,6 +340,7 @@ async def stop(interaction: discord.Interaction):
         await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
         return
     player_enabled = False
+    voice_activity_event.set()
     voice = interaction.guild.voice_client
     if voice:
         if voice.is_playing() or voice.is_paused():
