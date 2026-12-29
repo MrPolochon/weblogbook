@@ -1,0 +1,323 @@
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+from dotenv import load_dotenv
+import edge_tts
+
+load_dotenv()
+
+TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
+GUILD_ID = int(os.getenv("GUILD_ID", "0"))
+VOICE_CHANNEL_ID = int(os.getenv("VOICE_CHANNEL_ID", "0"))
+MUSIC_DIR = Path(os.getenv("MUSIC_DIR", "musiques"))
+ANNOUNCEMENTS_DIR = Path(os.getenv("ANNOUNCEMENTS_DIR", "annonces"))
+DEFAULT_VOLUME = float(os.getenv("VOLUME", "0.35"))
+ANNOUNCEMENT_INTERVAL = int(os.getenv("ANNOUNCEMENT_INTERVAL", "120"))
+TTS_VOICE = os.getenv("TTS_VOICE", "fr-FR-HenriNeural")
+
+ANNOUNCEMENT_1 = (
+    "Merci de patienter. L'attente est estim�e � cinq minutes "
+    "avant votre prise en charge."
+)
+ANNOUNCEMENT_2 = (
+    "L'administration a le plaisir de vous offrir un service "
+    "efficace et rapide, au service de notre client�le."
+)
+
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".flac", ".m4a"}
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("ptfr-waiting-music")
+
+intents = discord.Intents.default()
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+guild_obj = discord.Object(id=GUILD_ID) if GUILD_ID else None
+player_task = None
+announcement_task = None
+player_enabled = True
+skip_event = asyncio.Event()
+current_track = None
+volume = max(0.0, min(DEFAULT_VOLUME, 1.0))
+
+
+def get_playlist():
+    MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    return sorted(
+        p for p in MUSIC_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
+    )
+
+
+async def prepare_announcements():
+    ANNOUNCEMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    messages = [
+        ("attente.mp3", ANNOUNCEMENT_1),
+        ("administration.mp3", ANNOUNCEMENT_2),
+    ]
+    for filename, message in messages:
+        target = ANNOUNCEMENTS_DIR / filename
+        if not target.exists():
+            log.info("G�n�ration de l'annonce vocale : %s", filename)
+            communicate = edge_tts.Communicate(message, TTS_VOICE)
+            await communicate.save(str(target))
+
+
+async def ensure_voice():
+    guild = bot.get_guild(GUILD_ID)
+    if guild is None:
+        raise RuntimeError("Serveur introuvable. V�rifie GUILD_ID.")
+    channel = guild.get_channel(VOICE_CHANNEL_ID)
+    if not isinstance(channel, discord.VoiceChannel):
+        raise RuntimeError("Salon vocal introuvable. V�rifie VOICE_CHANNEL_ID.")
+    voice = guild.voice_client
+    if voice and voice.is_connected():
+        if voice.channel.id != VOICE_CHANNEL_ID:
+            await voice.move_to(channel)
+        return voice
+    return await channel.connect(reconnect=True, timeout=30)
+
+
+async def play_announcement(voice, path):
+    if not path.exists() or not voice.is_connected():
+        return
+
+    was_playing = voice.is_playing()
+    was_paused = voice.is_paused()
+    if was_playing:
+        voice.pause()
+
+    finished = asyncio.Event()
+
+    def after_playback(error):
+        if error:
+            log.error("Erreur annonce vocale : %s", error)
+        bot.loop.call_soon_threadsafe(finished.set)
+
+    try:
+        voice.play(discord.FFmpegPCMAudio(str(path), before_options="-nostdin", options="-vn"),
+                   after=after_playback)
+        await finished.wait()
+    finally:
+        if voice.is_playing():
+            voice.stop()
+        if was_playing and voice.is_connected() and voice.is_paused():
+            voice.resume()
+        elif was_paused and voice.is_connected():
+            voice.pause()
+
+
+async def announcement_loop():
+    await bot.wait_until_ready()
+    # Premi�re annonce apr�s deux minutes, puis r�p�tition toutes les deux minutes.
+    while not bot.is_closed():
+        await asyncio.sleep(max(30, ANNOUNCEMENT_INTERVAL))
+        if not player_enabled:
+            continue
+        try:
+            guild = bot.get_guild(GUILD_ID)
+            voice = guild.voice_client if guild else None
+            if voice and voice.is_connected():
+                await play_announcement(voice, ANNOUNCEMENTS_DIR / "attente.mp3")
+                await asyncio.sleep(2)
+                if player_enabled and voice.is_connected():
+                    await play_announcement(voice, ANNOUNCEMENTS_DIR / "administration.mp3")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Impossible de diffuser les annonces vocales.")
+
+
+async def player_loop():
+    global current_track
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        if not player_enabled:
+            await asyncio.sleep(2)
+            continue
+
+        playlist = get_playlist()
+        if not playlist:
+            log.warning("Aucun fichier audio dans le dossier %s", MUSIC_DIR)
+            await asyncio.sleep(15)
+            continue
+
+        try:
+            voice = await ensure_voice()
+            for track in playlist:
+                if not player_enabled or bot.is_closed():
+                    break
+                if not voice.is_connected():
+                    break
+
+                current_track = track.name
+                skip_event.clear()
+                log.info("Lecture : %s", track.name)
+
+                source = discord.PCMVolumeTransformer(
+                    discord.FFmpegPCMAudio(str(track), before_options="-nostdin", options="-vn"),
+                    volume=volume
+                )
+                finished = asyncio.Event()
+
+                def after_playback(error):
+                    if error:
+                        log.error("Erreur audio : %s", error)
+                    bot.loop.call_soon_threadsafe(finished.set)
+
+                voice.play(source, after=after_playback)
+                finish_task = asyncio.create_task(finished.wait())
+                skip_task = asyncio.create_task(skip_event.wait())
+                done, pending = await asyncio.wait(
+                    {finish_task, skip_task},
+                    return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in pending:
+                    task.cancel()
+                if voice.is_playing():
+                    voice.stop()
+
+            current_track = None
+            await asyncio.sleep(1)
+
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Probl�me du lecteur. Nouvelle tentative dans 10 secondes.")
+            current_track = None
+            await asyncio.sleep(10)
+
+
+@bot.event
+async def on_ready():
+    global player_task, announcement_task
+    log.info("Connect� en tant que %s (%s)", bot.user, bot.user.id)
+    try:
+        if GUILD_ID:
+            bot.tree.copy_global_to(guild=guild_obj)
+            await bot.tree.sync(guild=guild_obj)
+        else:
+            await bot.tree.sync()
+        log.info("Commandes slash synchronis�es.")
+    except Exception:
+        log.exception("�chec de synchronisation des commandes.")
+
+    try:
+        await prepare_announcements()
+    except Exception:
+        log.exception("�chec de cr�ation des annonces vocales. V�rifie la connexion Internet et edge-tts.")
+
+    if player_task is None or player_task.done():
+        player_task = asyncio.create_task(player_loop())
+    if announcement_task is None or announcement_task.done():
+        announcement_task = asyncio.create_task(announcement_loop())
+
+
+@bot.tree.command(name="start", description="D�marrer la musique et les annonces PTFR")
+@app_commands.guild_only()
+async def start(interaction: discord.Interaction):
+    global player_enabled, player_task, announcement_task
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    player_enabled = True
+    if player_task is None or player_task.done():
+        player_task = asyncio.create_task(player_loop())
+    if announcement_task is None or announcement_task.done():
+        announcement_task = asyncio.create_task(announcement_loop())
+    await interaction.response.send_message("La musique et les annonces PTFR sont activ�es.", ephemeral=True)
+
+
+@bot.tree.command(name="pause", description="Mettre la musique en pause")
+@app_commands.guild_only()
+async def pause(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    voice = interaction.guild.voice_client
+    if voice and voice.is_playing():
+        voice.pause()
+        await interaction.response.send_message("Musique mise en pause.", ephemeral=True)
+    else:
+        await interaction.response.send_message("Aucune musique n'est en cours.", ephemeral=True)
+
+
+@bot.tree.command(name="resume", description="Reprendre la musique")
+@app_commands.guild_only()
+async def resume(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    voice = interaction.guild.voice_client
+    if voice and voice.is_paused():
+        voice.resume()
+        await interaction.response.send_message("Musique reprise.", ephemeral=True)
+    else:
+        await interaction.response.send_message("La musique n'est pas en pause.", ephemeral=True)
+
+
+@bot.tree.command(name="skip", description="Passer � la musique suivante")
+@app_commands.guild_only()
+async def skip(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    voice = interaction.guild.voice_client
+    if voice and (voice.is_playing() or voice.is_paused()):
+        skip_event.set()
+        await interaction.response.send_message("Musique suivante.", ephemeral=True)
+    else:
+        await interaction.response.send_message("Aucune musique � passer.", ephemeral=True)
+
+
+@bot.tree.command(name="stop", description="Arr�ter et d�connecter le bot")
+@app_commands.guild_only()
+async def stop(interaction: discord.Interaction):
+    global player_enabled
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    player_enabled = False
+    voice = interaction.guild.voice_client
+    if voice:
+        if voice.is_playing() or voice.is_paused():
+            voice.stop()
+        await voice.disconnect(force=True)
+    await interaction.response.send_message("Diffusion et annonces arr�t�es. Utilise /start pour relancer.", ephemeral=True)
+
+
+@bot.tree.command(name="nowplaying", description="Afficher la musique en cours")
+@app_commands.guild_only()
+async def nowplaying(interaction: discord.Interaction):
+    if current_track:
+        await interaction.response.send_message(f"?? En cours : **{current_track}**", ephemeral=True)
+    else:
+        await interaction.response.send_message("Aucune musique en cours pour le moment.", ephemeral=True)
+
+
+@bot.tree.command(name="volume", description="R�gler le volume (0 � 100)")
+@app_commands.describe(level="Volume souhait�, entre 0 et 100")
+@app_commands.guild_only()
+async def set_volume(interaction: discord.Interaction, level: app_commands.Range[int, 0, 100]):
+    global volume
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
+        return
+    volume = level / 100
+    voice = interaction.guild.voice_client
+    if voice and isinstance(voice.source, discord.PCMVolumeTransformer):
+        voice.source.volume = volume
+    await interaction.response.send_message(f"Volume r�gl� � {level} %.", ephemeral=True)
+
+
+if not TOKEN:
+    raise RuntimeError("DISCORD_TOKEN manquant dans le fichier .env")
+if not GUILD_ID or not VOICE_CHANNEL_ID:
+    raise RuntimeError("Renseigne GUILD_ID et VOICE_CHANNEL_ID dans le fichier .env")
+
+bot.run(TOKEN)
+
