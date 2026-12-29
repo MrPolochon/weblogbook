@@ -95,12 +95,21 @@ async def ensure_voice():
     channel = guild.get_channel(VOICE_CHANNEL_ID)
     if not isinstance(channel, discord.VoiceChannel):
         raise RuntimeError("Salon vocal introuvable. V�rifie VOICE_CHANNEL_ID.")
+    permissions = channel.permissions_for(guild.me)
+    log.info("Discord vocal permissions: connect=%s speak=%s", permissions.connect, permissions.speak)
+    if not permissions.connect or not permissions.speak:
+        raise RuntimeError("Le bot doit avoir les permissions Se connecter et Parler dans ce salon.")
     voice = guild.voice_client
     if voice and voice.is_connected():
         if voice.channel.id != VOICE_CHANNEL_ID:
             await voice.move_to(channel)
         return voice
-    return await channel.connect(reconnect=True, timeout=30)
+    voice = await channel.connect(reconnect=True, timeout=30)
+    state = guild.me.voice
+    if state:
+        log.info("Discord bot voice state: self_mute=%s server_mute=%s self_deaf=%s server_deaf=%s",
+                 state.self_mute, state.mute, state.self_deaf, state.deaf)
+    return voice
 
 
 async def play_announcement(voice, path):
