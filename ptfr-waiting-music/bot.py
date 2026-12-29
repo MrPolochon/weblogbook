@@ -403,6 +403,58 @@ async def stop(interaction: discord.Interaction):
     await interaction.response.send_message("Diffusion et annonces arr�t�es. Utilise /start pour relancer.", ephemeral=True)
 
 
+@bot.tree.command(name="testaudio", description="Tester le son du bot avec une tonalité de 3 secondes")
+@app_commands.guild_only()
+async def testaudio(interaction: discord.Interaction):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("Commande réservée aux administrateurs.", ephemeral=True)
+        return
+
+    voice = interaction.guild.voice_client
+    if not voice or not voice.is_connected():
+        await interaction.response.send_message("Le bot n'est pas connecté au vocal.", ephemeral=True)
+        return
+
+    was_playing = voice.is_playing()
+    was_paused = voice.is_paused()
+    if was_playing:
+        voice.pause()
+
+    finished = asyncio.Event()
+
+    def after_tone(error):
+        if error:
+            log.error("Erreur du test audio : %s", error)
+        bot.loop.call_soon_threadsafe(finished.set)
+
+    try:
+        source = discord.PCMVolumeTransformer(
+            discord.FFmpegPCMAudio(
+                "sine=frequency=880:duration=3",
+                before_options="-f lavfi",
+                options="-vn"
+            ),
+            volume=1.0
+        )
+        voice.play(source, after=after_tone)
+        await interaction.response.send_message(
+            "Test lancé : tonalité de 3 secondes. Dis-moi si tu l'entends.",
+            ephemeral=True
+        )
+        await finished.wait()
+    except Exception:
+        log.exception("Impossible de jouer le test audio.")
+        if not interaction.response.is_done():
+            await interaction.response.send_message("Le test audio a échoué; regarde les logs Railway.", ephemeral=True)
+    finally:
+        if voice.is_playing():
+            voice.stop()
+        if was_playing and voice.is_connected() and voice.is_paused():
+            voice.resume()
+        elif was_paused and voice.is_connected():
+            voice.pause()
+
+
 @bot.tree.command(name="nowplaying", description="Afficher la musique en cours")
 @app_commands.guild_only()
 async def nowplaying(interaction: discord.Interaction):
