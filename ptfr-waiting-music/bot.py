@@ -323,6 +323,10 @@ async def start(interaction: discord.Interaction):
         await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
         return
     player_enabled = True
+    channel = target_voice_channel()
+    if channel and humans_in_channel(channel):
+        voice_empty_event.clear()
+        voice_presence_event.set()
     if player_task is None or player_task.done():
         player_task = asyncio.create_task(player_loop())
     if announcement_task is None or announcement_task.done():
@@ -380,7 +384,8 @@ async def stop(interaction: discord.Interaction):
         await interaction.response.send_message("Commande r�serv�e aux administrateurs.", ephemeral=True)
         return
     player_enabled = False
-    voice_activity_event.set()
+    voice_presence_event.clear()
+    voice_empty_event.set()
     voice = interaction.guild.voice_client
     if voice:
         if voice.is_playing() or voice.is_paused():
