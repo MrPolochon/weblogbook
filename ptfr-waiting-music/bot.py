@@ -20,13 +20,10 @@ DEFAULT_VOLUME = float(os.getenv("VOLUME", "0.35"))
 ANNOUNCEMENT_INTERVAL = int(os.getenv("ANNOUNCEMENT_INTERVAL", "120"))
 TTS_VOICE = os.getenv("TTS_VOICE", "fr-FR-HenriNeural")
 
-ANNOUNCEMENT_1 = (
-    "Merci de patienter. L'attente est estim�e � cinq minutes "
-    "avant votre prise en charge."
-)
-ANNOUNCEMENT_2 = (
-    "L'administration a le plaisir de vous offrir un service "
-    "efficace et rapide, au service de notre client�le."
+ANNOUNCEMENT_TEXT = (
+    "Bonjour et bienvenue sur le serveur PTFS France. "
+    "Un membre du staff vous déplacera vers l'un des salons vocaux situés en haut. "
+    "Merci de patienter le temps qu'un membre du staff se rende disponible."
 )
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".flac", ".m4a"}
@@ -55,10 +52,7 @@ def get_playlist():
 
 async def prepare_announcements():
     ANNOUNCEMENTS_DIR.mkdir(parents=True, exist_ok=True)
-    messages = [
-        ("attente.mp3", ANNOUNCEMENT_1),
-        ("administration.mp3", ANNOUNCEMENT_2),
-    ]
+    messages = [("bienvenue-ptfs.mp3", ANNOUNCEMENT_TEXT)]
     for filename, message in messages:
         target = ANNOUNCEMENTS_DIR / filename
         if not target.exists():
@@ -122,10 +116,7 @@ async def announcement_loop():
             guild = bot.get_guild(GUILD_ID)
             voice = guild.voice_client if guild else None
             if voice and voice.is_connected():
-                await play_announcement(voice, ANNOUNCEMENTS_DIR / "attente.mp3")
-                await asyncio.sleep(2)
-                if player_enabled and voice.is_connected():
-                    await play_announcement(voice, ANNOUNCEMENTS_DIR / "administration.mp3")
+                await play_announcement(voice, ANNOUNCEMENTS_DIR / "bienvenue-ptfs.mp3")
         except asyncio.CancelledError:
             raise
         except Exception:
