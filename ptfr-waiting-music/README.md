@@ -1,13 +1,13 @@
 # PTFR Waiting Music
 
-Bot Discord Python pour diffuser une playlist audio en boucle dans le salon vocal d'attente et lire deux annonces vocales en fran�ais.
+Bot Discord Python pour diffuser une playlist audio en boucle dans le salon vocal d'attente et lire une annonce vocale de bienvenue en fran�ais.
 
-## Annonces automatiques
-Toutes les 2 minutes, le bot interrompt bri�vement la musique, diffuse les deux annonces, puis reprend la musique :
-1. � Merci de patienter. L'attente est estim�e � cinq minutes avant votre prise en charge. �
-2. � L'administration a le plaisir de vous offrir un service efficace et rapide, au service de notre client�le. �
+## Annonce automatique
+Toutes les 2 minutes, le bot interrompt brièvement la musique, diffuse ce message, puis reprend la musique :
 
-La voix fran�aise est g�n�r�e automatiquement au premier d�marrage avec Edge TTS. Le VPS doit donc avoir acc�s � Internet lors de cette g�n�ration. Les fichiers sont ensuite conserv�s dans `annonces/`.
+> « Bonjour et bienvenue sur le serveur PTFS France. Un membre du staff vous déplacera vers l'un des salons vocaux situés en haut. Merci de patienter le temps qu'un membre du staff se rende disponible. »
+
+La voix française est générée automatiquement au premier d�marrage avec Edge TTS. Le VPS doit donc avoir acc�s � Internet lors de cette g�n�ration. Les fichiers sont ensuite conserv�s dans `annonces/`.
 
 ## Pr�paration Discord
 1. Cr�e une application sur https://discord.com/developers/applications.
